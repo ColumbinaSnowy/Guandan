@@ -67,6 +67,8 @@ export interface RoundView {
   readonly mustReturnTo: Seat | null;
   /** 还有哪些座位没还贡 */
   readonly waitingReturns: readonly Seat[];
+  /** 已经完成的还贡，和进贡一样公开 */
+  readonly returned: readonly CardTransfer[];
   /** 当前这一步还剩多少毫秒（按主机生成视图时计算；不限时为 null） */
   readonly deadlineIn: number | null;
 }

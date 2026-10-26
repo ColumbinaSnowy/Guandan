@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GameError,
   HostRoom,
+  cardLabel,
   cardValue,
   chooseBotMove,
   chooseBotReturn,
@@ -225,6 +226,40 @@ describe('一局结束后的升级和进贡', () => {
 
     finishRound(room);
     expect(room.state.phase).toBe('roundOver');
+  });
+
+  it('还贡的牌和进贡一样公开：每个人的视图里都能看到', () => {
+    // 换几个种子，找到一局没有抗贡的
+    for (let seed = 30; seed < 40; seed++) {
+      const room = humanRoom(seed);
+      nextRound(room);
+      finishRound(room);
+      nextRound(room);
+      // 进贡、还贡都按机器人策略完成
+      for (let i = 0; i < 10 && ['tributing', 'returning'].includes(room.state.round!.phase); i++) {
+        const r = room.state.round!;
+        const seat = r.phase === 'tributing' ? r.pendingTributes[0] : r.pendingReturns[0].from;
+        const id = (room.state.seats[seat] as { playerId: string }).playerId;
+        room.handle(
+          id,
+          r.phase === 'tributing'
+            ? { t: 'tribute', cardId: tributeCandidates(r.hands[seat], r.level)[0].id }
+            : { t: 'return', cardId: chooseBotReturn(r.hands[seat], r.level).id },
+        );
+      }
+      const round = room.state.round!;
+      if (round.tribute?.antiTribute) continue;
+
+      expect(round.returned).toHaveLength(round.tribute!.tributes.length);
+      for (const id of ['host', 'p1', 'p2', 'p3']) {
+        const seen = room.view(id).round!.returned.map((x) => x.card.id);
+        expect(seen).toEqual(round.returned.map((x) => x.card.id));
+      }
+      const last = round.returned[round.returned.length - 1];
+      expect(room.state.log.some((l) => l.includes('还贡') && l.includes(cardLabel(last.card)))).toBe(true);
+      return;
+    }
+    throw new Error('10 个种子都是抗贡，换个种子范围');
   });
 
   it('结算后所有真人点「下一局」才开始', () => {

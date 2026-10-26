@@ -25,6 +25,10 @@ function localSignaling(): Plugin {
 export default defineConfig({
   root: 'web',
   esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
+  // 正式版本输出到项目根目录的 dist/，部署时上传这个文件夹
+  build: { outDir: '../dist', emptyOutDir: true },
+  // 部署配置（.env.production.local）放在项目根目录
+  envDir: '..',
   // host: true 让局域网里的其他设备也能打开页面
   server: { host: true, port: 5173 },
   plugins: [localSignaling()],

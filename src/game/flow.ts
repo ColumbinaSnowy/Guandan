@@ -8,6 +8,7 @@ import {
   resolveTribute,
   transferCards,
   tributeCandidates,
+  type CardTransfer,
   type PendingReturn,
   type TributePlan,
   type TributeResolution,
@@ -63,6 +64,8 @@ export interface RoundState {
   /** 进贡结果（全部选好后才有；抗贡时开局就有） */
   readonly tribute: TributeResolution | null;
   readonly pendingReturns: readonly PendingReturn[];
+  /** 已经完成的还贡（公开：大家都能看到还了哪张牌） */
+  readonly returned: readonly CardTransfer[];
   readonly history: readonly HistoryEntry[];
 }
 
@@ -95,6 +98,7 @@ export function createRound({ level, hands, leader, tribute, rules = DEFAULT_RUL
     tributeChoices: [],
     tribute: null,
     pendingReturns: [],
+    returned: [],
     history: [],
   };
   if (!tribute || tribute.kind === 'none') return base;
@@ -145,7 +149,13 @@ export function returnTribute(state: RoundState, seat: Seat, cardId: number, rul
     throw new GameError(e instanceof Error ? e.message : String(e));
   }
   const pendingReturns = state.pendingReturns.filter((p) => p !== pending);
-  return { ...state, hands, pendingReturns, phase: pendingReturns.length > 0 ? 'returning' : 'playing' };
+  return {
+    ...state,
+    hands,
+    pendingReturns,
+    returned: [...state.returned, { from: seat, to: pending.to, card }],
+    phase: pendingReturns.length > 0 ? 'returning' : 'playing',
+  };
 }
 
 function assertTurn(state: RoundState, seat: Seat): void {

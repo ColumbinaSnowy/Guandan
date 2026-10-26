@@ -2,3 +2,5 @@ node_modules/
 coverage/
 dist/
 *.log
+# 部署配置（含 TURN 密码），不提交
+.env*.local

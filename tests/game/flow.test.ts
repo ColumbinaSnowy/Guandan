@@ -202,6 +202,8 @@ describe('开局进贡', () => {
     r = returnTribute(r, 0, ids(r, 0, ['♠4'])[0]);
     expect(r.phase).toBe('playing');
     expect(r.hands[3].map(cardLabel)).toContain('♠4');
+    // 还贡的牌公开记录下来
+    expect(r.returned.map((x) => [x.from, x.to, cardLabel(x.card)])).toEqual([[0, 3, '♠4']]);
     expect(play(r, 3, '♠K').turn).toBe(0);
   });
 

@@ -543,7 +543,8 @@ input, select { -webkit-user-select: text; user-select: text; }
   background: var(--panel-strong);
   border-radius: 14px;
   padding: 12px 20px;
-  z-index: 70;
+  /* 在浮动提示（75）上面、结算弹窗（80）下面 */
+  z-index: 78;
   display: flex;
   flex-direction: column;
   gap: 8px;

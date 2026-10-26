@@ -12,13 +12,18 @@
  *   <URL>          自己部署的 PeerJS 服务器（npx peerjs --port 9000），例如放在国内云服务器上。
  *
  * ice：
- *   china（默认）  国内可访问的公共 STUN（小米、腾讯、B 站，社区常用，未逐个保证长期可用）。
+ *   china（默认）  国内的公共 STUN（小米、B 站、芒果 TV）+ Cloudflare 兜底。都是公司自用、非正式开放的服务，不保证长期可用。
  *   global         Google / Cloudflare 的 STUN，国内基本不可用。
  *   none           不用 STUN，只适合同一台电脑或同一局域网。
  *
  * 只有 STUN 时，双方都在对称 NAT 后面（部分手机流量、公司网络）可能连不上，
- * 这种情况需要在 ICE_PRESETS 里加自己的 TURN 服务器（例如在云服务器上部署 coturn）：
- *   { urls: 'turn:你的服务器:3478', username: '用户名', credential: '密码' }
+ * 这种情况需要自己的 TURN 服务器（例如在云服务器上部署 coturn），见下面的 VITE_TURN_*。
+ *
+ * 部署时用构建环境变量设置默认值（写在 .env.production 里，或者构建命令前设置）：
+ *   VITE_SIGNAL=/signal/                    和网页同一个域名，路径 /signal/（服务器上用 nginx 转发给 PeerJS）
+ *   VITE_SIGNAL=https://peer.example.com/   单独的信令服务器
+ *   VITE_ICE=china
+ *   VITE_TURN_URL=turn:example.com:3478,turn:example.com:3478?transport=tcp  VITE_TURN_USER=用户名  VITE_TURN_PASS=密码
  */
 
 export interface SignalingConfig {
@@ -34,14 +39,22 @@ export interface NetConfig {
   iceServers: RTCIceServer[];
 }
 
-const DEFAULT_SIGNAL = 'local';
-const DEFAULT_ICE = 'china';
+const env = import.meta.env;
+const DEFAULT_SIGNAL: string = env.VITE_SIGNAL || 'local';
+const DEFAULT_ICE: string = env.VITE_ICE || 'china';
+
+/** 构建时配置的 TURN 服务器（可选）；VITE_TURN_URL 可以用逗号分隔多个地址（例如 UDP 和 TCP 各一个） */
+const TURN: RTCIceServer[] = env.VITE_TURN_URL
+  ? [{ urls: env.VITE_TURN_URL.split(',').map((u) => u.trim()), username: env.VITE_TURN_USER, credential: env.VITE_TURN_PASS }]
+  : [];
 
 export const ICE_PRESETS: Record<string, RTCIceServer[]> = {
+  // stun.qq.com 实测没有响应，已去掉；最后加一个 Cloudflare 兜底（国内不一定能连上，连不上时浏览器会跳过）
   china: [
     { urls: 'stun:stun.miwifi.com:3478' },
-    { urls: 'stun:stun.qq.com:3478' },
     { urls: 'stun:stun.chat.bilibili.com:3478' },
+    { urls: 'stun:stun.hitv.com:3478' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
   global: [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -53,7 +66,8 @@ export const ICE_PRESETS: Record<string, RTCIceServer[]> = {
 function resolveSignal(value: string): SignalingConfig {
   if (value === 'local') return { host: location.hostname, port: 9000, path: '/', secure: false };
   if (value === 'cloud') return { host: '0.peerjs.com', port: 443, path: '/', secure: true };
-  const url = new URL(value);
+  // 以 / 开头：和网页同一个域名和端口，只指定路径
+  const url = new URL(value, location.href);
   const secure = url.protocol === 'https:' || url.protocol === 'wss:';
   return { host: url.hostname, port: Number(url.port) || (secure ? 443 : 80), path: url.pathname || '/', secure };
 }
@@ -67,5 +81,6 @@ export function loadNetConfig(search: string = location.search): NetConfig {
     console.warn('signal 参数无效，改用默认信令服务器');
     signaling = resolveSignal(DEFAULT_SIGNAL);
   }
-  return { signaling, iceServers: ICE_PRESETS[q.get('ice') ?? DEFAULT_ICE] ?? ICE_PRESETS[DEFAULT_ICE] };
+  const stun = ICE_PRESETS[q.get('ice') ?? DEFAULT_ICE] ?? ICE_PRESETS[DEFAULT_ICE];
+  return { signaling, iceServers: [...stun, ...TURN] };
 }

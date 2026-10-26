@@ -115,6 +115,7 @@ export class HostRoom {
         tributePlan: data.round.tributePlan ?? null,
         pendingTributes: data.round.pendingTributes ?? [],
         tributeChoices: data.round.tributeChoices ?? [],
+        returned: data.round.returned ?? [],
         history: data.round.history ?? [],
       };
     }
@@ -362,6 +363,7 @@ export class HostRoom {
             : null,
         mustReturnTo: mySeat === null ? null : (round.pendingReturns.find((p) => p.from === mySeat)?.to ?? null),
         waitingReturns: round.pendingReturns.map((p) => p.from),
+        returned: round.returned,
         deadlineIn: d.phase === 'playing' && d.turnDeadline !== null ? Math.max(0, d.turnDeadline - this.now()) : null,
       },
       hand: round && mySeat !== null ? sortHand(round.hands[mySeat], round.level) : [],
@@ -469,11 +471,14 @@ export class HostRoom {
         this.log(`${name}：不出`);
         if (!next.table && round.table && round.table.seat !== next.turn) this.log(`${this.seatName(next.turn)} 接风`);
         break;
-      case 'return':
+      case 'return': {
         next = returnTribute(round, seat, action.cardId, this.rules);
-        this.log(`${name} 还贡给 ${this.seatName(round.pendingReturns.find((p) => p.from === seat)!.to)}`);
+        // 还贡的牌和进贡一样公开
+        const done = next.returned[next.returned.length - 1];
+        this.log(`${name} 向 ${this.seatName(done.to)} 还贡 ${cardLabel(done.card)}`);
         if (next.phase === 'playing') this.log(`${this.seatName(next.turn)} 先出`);
         break;
+      }
       case 'tribute':
         next = payTribute(round, seat, action.cardId, this.rules);
         // 所有进贡方都选好后才公开贡牌

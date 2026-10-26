@@ -17,6 +17,7 @@ import {
   unlockAll,
   unlockGroup,
   type Arrangement,
+  type CardTransfer,
   type ClientMessage,
   type LockGroup,
   type Pattern,
@@ -78,7 +79,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
   const [hintIndex, setHintIndex] = useState(0);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [menu, setMenu] = useState<{ group: LockGroup; x: number; y: number } | null>(null);
-  const [tribute, setTribute] = useState<number | null>(null);
+  const [overlay, setOverlay] = useState<TransferOverlay | null>(null);
 
   const saveArrangement = (arr: Arrangement) => {
     setArrangement(arr);
@@ -96,17 +97,29 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
     setMenu(null);
   }, [view.roundNo]);
 
-  // 所有进贡方都选好贡牌（或者抗贡）时播放进贡动画，每局只播一次（刷新页面、重连后不再重播）；
-  // 抗贡的文字提示来自记录
-  useEffect(() => {
-    if (!playing || (!round.antiTribute && round.tributes.length === 0)) return;
-    const shownKey = `guandan:tributeShown:${view.code}:${view.roundNo}`;
+  // 进贡、还贡的动画：每次只播一次（刷新页面、重连后不再重播）；抗贡的文字提示来自记录
+  const overlayTimer = useRef<number | undefined>(undefined);
+  const showOnce = (key: string, next: TransferOverlay) => {
+    const shownKey = `guandan:shown:${view.code}:${view.roundNo}:${key}`;
     if (storageGet(session, shownKey)) return;
     storageSet(session, shownKey, '1');
-    setTribute(view.roundNo);
-    const timer = window.setTimeout(() => setTribute(null), 3200);
-    return () => window.clearTimeout(timer);
+    setOverlay(next);
+    window.clearTimeout(overlayTimer.current);
+    overlayTimer.current = window.setTimeout(() => setOverlay(null), 3200);
+  };
+  useEffect(() => () => window.clearTimeout(overlayTimer.current), []);
+
+  // 所有进贡方都选好贡牌（或者抗贡）
+  useEffect(() => {
+    if (!playing || (!round.antiTribute && round.tributes.length === 0)) return;
+    showOnce('tribute', { title: round.antiTribute ? '抗贡成功，本局不进贡' : '进贡', transfers: round.tributes });
   }, [`${view.roundNo}:${round.tributes.length}:${round.antiTribute}`]);
+
+  // 每完成一次还贡（还贡的牌也公开）
+  useEffect(() => {
+    if (!playing || round.returned.length === 0) return;
+    showOnce(`return${round.returned.length}`, { title: '还贡', transfers: round.returned.slice(-1) });
+  }, [`${view.roundNo}:${round.returned.length}`]);
 
   // 手牌变化（出牌、进贡、还贡）：整理锁定组，去掉已经不在手里的选择
   const handKey = hand.map((c) => c.id).join(',');
@@ -275,7 +288,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
         {POSITIONS.map((pos) => (
           <PlayZone key={pos} pos={pos} seat={seatAt(pos)} level={level} size={smallH} />
         ))}
-        {tribute === view.roundNo && <TributeOverlay view={view} size={smallH} />}
+        {overlay && <TransferAnimation overlay={overlay} view={view} size={smallH} />}
       </div>
 
       <div class={`my-bar${myTurn || returning || tributing ? ' my-turn' : ''}`}>
@@ -510,18 +523,22 @@ function PlayZone({ pos, seat, level, size }: { pos: string; seat: SeatView; lev
   );
 }
 
-/** 进贡动画：贡牌从进贡者飞向收贡者，并写明谁贡给谁、贡了什么 */
-function TributeOverlay({ view, size }: { view: PlayerView; size: number }) {
+/** 进贡、还贡动画：牌从给出的人飞向收到的人，并写明谁给谁、给了什么（大家都能看到） */
+interface TransferOverlay {
+  readonly title: string;
+  readonly transfers: readonly CardTransfer[];
+}
+
+function TransferAnimation({ overlay, view, size }: { overlay: TransferOverlay; view: PlayerView; size: number }) {
   const round = view.round!;
   const name = (seat: Seat) => view.seats[seat].name;
+  const verb = overlay.title === '还贡' ? '还给' : '贡给';
   return (
     <div class="tribute-overlay">
-      {round.antiTribute ? (
-        <div class="tribute-title">抗贡成功，本局不进贡</div>
-      ) : (
+      <div class="tribute-title">{overlay.title}</div>
+      {overlay.transfers.length > 0 && (
         <>
-          <div class="tribute-title">进贡</div>
-          {round.tributes.map((t, i) => (
+          {overlay.transfers.map((t, i) => (
             <div key={i} class="tribute-row">
               <span class="tribute-name">{name(t.from)}</span>
               <div class="tribute-track" style={{ height: `${size}px`, '--cw': `${Math.round(size * 0.7)}px`, '--ch': `${size}px` }}>
@@ -531,7 +548,7 @@ function TributeOverlay({ view, size }: { view: PlayerView; size: number }) {
               </div>
               <span class="tribute-name">{name(t.to)}</span>
               <div class="tribute-text">
-                {name(t.from)} 贡给 {name(t.to)}：{cardLabel(t.card)}
+                {name(t.from)} {verb} {name(t.to)}：{cardLabel(t.card)}
               </div>
             </div>
           ))}

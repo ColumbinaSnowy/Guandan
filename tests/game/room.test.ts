@@ -15,6 +15,7 @@ import {
 } from '../../src';
 
 const HOST = 'host';
+const SEATS_ALL: Seat[] = [0, 1, 2, 3];
 
 /** 房主坐 0 号位，其余三个座位是机器人 */
 function botRoom(seed: number, options: RoomOptions = {}): HostRoom {
@@ -137,6 +138,40 @@ describe('入座与开局', () => {
     expect(() => room.handle('watcher', { t: 'pass' })).toThrow('没有入座');
     expect(() => room.handle('stranger', { t: 'pass' })).toThrow('不在');
     if (other?.kind === 'human') expect(() => room.handle(other.playerId, { t: 'pass' })).toThrow('没轮到');
+  });
+});
+
+describe('出完牌后看队友的手牌', () => {
+  it('出完之前看不到；出完后只有自己能看到队友的牌，对手和旁观者都看不到；本局结束后不再显示', () => {
+    const room = humanRoom(51);
+    room.connect('w', '路人');
+    nextRound(room);
+    const idOf = (seat: Seat) => (room.state.seats[seat] as { playerId: string }).playerId;
+    let checkedBefore = false;
+    let checkedAfter = false;
+    for (let step = 0; step < 5000 && room.state.phase === 'playing'; step++) {
+      const r = room.state.round!;
+      for (const seat of SEATS_ALL) {
+        const view = room.view(idOf(seat));
+        const done = r.finishOrder.includes(seat);
+        const partner = ((seat + 2) % 4) as Seat;
+        if (!done) {
+          expect(view.partnerHand).toBeNull();
+          checkedBefore = true;
+        } else if (r.hands[partner].length > 0) {
+          // 正好是队友的手牌，不多不少
+          expect(view.partnerHand!.map((c) => c.id).sort()).toEqual(r.hands[partner].map((c) => c.id).sort());
+          checkedAfter = true;
+        }
+      }
+      expect(room.view('w').partnerHand).toBeNull();
+      const seat = r.turn;
+      room.handle(idOf(seat), chooseBotMove(r, seat));
+    }
+    expect(room.state.phase).toBe('roundOver');
+    expect(checkedBefore).toBe(true);
+    expect(checkedAfter).toBe(true);
+    for (const seat of SEATS_ALL) expect(room.view(idOf(seat)).partnerHand).toBeNull();
   });
 });
 

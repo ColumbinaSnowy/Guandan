@@ -86,6 +86,8 @@ export interface PlayerView {
   readonly match: MatchState;
   readonly round: RoundView | null;
   readonly hand: readonly Card[];
+  /** 你出完牌后、牌局还在进行时，可以看队友的手牌；其他时候为 null */
+  readonly partnerHand: readonly Card[] | null;
   readonly lastResult: RoundSettlement | null;
   readonly settings: RoomSettings;
   /** 记牌器（房主开启、并且你入座了才有） */

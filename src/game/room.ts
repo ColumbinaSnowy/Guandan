@@ -1,4 +1,4 @@
-import { SEATS, cardLabel, deal, rankName, sortHand, type Rng, type Seat } from '../cards';
+import { SEATS, cardLabel, deal, partnerOf, rankName, sortHand, type Rng, type Seat } from '../cards';
 import { countOutside } from '../client/hints';
 import { DEFAULT_RULES, type RuleConfig } from '../rules';
 import { currentLevel, newMatch, settleRound, type MatchState, type RoundSettlement } from '../round';
@@ -375,6 +375,12 @@ export class HostRoom {
         deadlineIn: d.phase === 'playing' && d.turnDeadline !== null ? Math.max(0, d.turnDeadline - this.now()) : null,
       },
       hand: round && mySeat !== null ? sortHand(round.hands[mySeat], round.level) : [],
+      // 自己出完了、牌局还没结束：可以看队友的手牌（只发给这一个人）
+      partnerHand:
+        d.phase === 'playing' && round && mySeat !== null && round.finishOrder.includes(mySeat) &&
+        round.hands[partnerOf(mySeat)].length > 0
+          ? sortHand(round.hands[partnerOf(mySeat)], round.level)
+          : null,
       lastResult: d.lastResult,
       settings: d.settings,
       // 记牌器只用这个玩家自己的手牌和公开打出的牌计算；房主没开就不发

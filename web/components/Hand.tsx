@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   PATTERN_NAMES,
   groupOf,
@@ -32,6 +32,8 @@ interface HandProps {
   disabled?: ReadonlySet<number>;
   /** 只能选一张（还贡） */
   single?: boolean;
+  /** 只能看、不能选（出完牌后看队友的手牌） */
+  readOnly?: boolean;
   cardW: number;
   cardH: number;
   /** 长按或右键锁定组：x/y 为游戏容器内坐标 */
@@ -60,7 +62,8 @@ export function Hand(props: HandProps) {
   const drag = useRef<Drag | null>(null);
   const [groupDrag, setGroupDrag] = useState<{ id: number; startX: number; dx: number } | null>(null);
 
-  useEffect(() => {
+  // 在第一次绘制前就量好宽度，否则牌会先出现在最左边再滑到中间
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setWidth(el.clientWidth));
@@ -117,10 +120,16 @@ export function Hand(props: HandProps) {
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    if (props.readOnly) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as Element;
     const label = target.closest('[data-group]');
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    // 指针已经松开时（极快的点击）浏览器会拒绝捕获，不影响选牌，忽略即可
+    try {
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    } catch {
+      /* 忽略 */
+    }
     if (label) {
       setGroupDrag({ id: Number(label.getAttribute('data-group')), startX: toLocal(vp, e.clientX, e.clientY).x, dx: 0 });
       return;
@@ -194,6 +203,7 @@ export function Hand(props: HandProps) {
 
   const onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
+    if (props.readOnly) return;
     const id = cardAt(e.clientX, e.clientY);
     const group = id === undefined ? undefined : groupOf(arrangement, id);
     if (!group) return;
@@ -208,7 +218,7 @@ export function Hand(props: HandProps) {
   return (
     <div
       ref={ref}
-      class="hand"
+      class={`hand${props.readOnly ? ' read-only' : ''}`}
       style={{ height: `${labelH + lift + cardH + 4}px`, '--cw': `${cardW}px`, '--ch': `${cardH}px` }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

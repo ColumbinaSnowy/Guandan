@@ -608,6 +608,23 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 
 /* ---------- 手牌 ---------- */
 .hand { position: relative; width: 100%; touch-action: none; }
+/* 出完牌后看队友的手牌：只能看，牌略微压暗，和自己的手牌区分开 */
+.partner-view { position: relative; }
+.partner-label {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  padding: 2px 12px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--brass);
+  font-size: 13px;
+  white-space: nowrap;
+}
+/* 队友的牌直接显示，不播发牌动画（不是新发的牌） */
+.hand.read-only .card.in-hand { cursor: default; filter: brightness(0.9) sepia(0.12); animation: none; }
 .card.in-hand {
   position: absolute;
   cursor: pointer;

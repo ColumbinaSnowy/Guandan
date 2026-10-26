@@ -43,6 +43,7 @@ import { Settlement } from './Settlement';
 const POSITIONS = ['bottom', 'right', 'top', 'left'] as const;
 const TEAM_NAMES = ['队伍A', '队伍B'];
 const REPORT_AT = 10;
+const NO_SELECTION: ReadonlySet<number> = new Set();
 const MENU_W = 170;
 const MENU_H = 130;
 
@@ -364,6 +365,25 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
       <div class="hand-area">
         {mySeat === null ? (
           <div class="spectator">你在旁观，没有入座</div>
+        ) : hand.length === 0 && view.partnerHand ? (
+          // 自己出完了：看队友的手牌（只能看）
+          <div class="partner-view">
+            <div class="partner-label">
+              队友 {view.seats[(mySeat + 2) % 4].name} 的手牌，{view.partnerHand.length} 张（只能看）
+            </div>
+            <Hand
+              hand={view.partnerHand}
+              level={level}
+              arrangement={EMPTY_ARRANGEMENT}
+              selected={NO_SELECTION}
+              onSelect={() => {}}
+              readOnly
+              cardW={cardW}
+              cardH={cardH}
+              onGroupMenu={() => {}}
+              onMoveGroup={() => {}}
+            />
+          </div>
         ) : (
           <Hand
             key={view.roundNo}

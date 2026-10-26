@@ -17,7 +17,8 @@ import {
   unlockAll,
   unlockGroup,
   SUITS,
-  straightFlushSuits,
+  lockedIds,
+  straightFlushOptions,
   type Arrangement,
   type Card,
   type CardCounter,
@@ -171,6 +172,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
     [returning, handKey],
   );
   const disabled = returnable ? new Set(hand.filter((c) => !returnable.has(c.id)).map((c) => c.id)) : undefined;
+  const lockedCardIds = useMemo(() => lockedIds(arrangement), [arrangement]);
 
   const sendPlay = (p: Pattern) => {
     send({ t: 'play', cardIds: p.cards.map((c) => c.id), choice: { type: p.type, rank: p.rank } });
@@ -298,7 +300,18 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
 
       <div class={`my-bar${myTurn || returning || tributing ? ' my-turn' : ''}`}>
         <MyInfo seat={mySeat === null ? null : view.seats[mySeat]} view={view} remaining={remaining} />
-        {mySeat !== null && hand.length >= 5 && <StraightFlushHint hand={hand} level={level} />}
+        {mySeat !== null && hand.length >= 5 && (
+          <StraightFlushHint
+            hand={hand}
+            level={level}
+            locked={lockedCardIds}
+            disabled={returning || tributing}
+            onPick={(cards) => {
+              setSelected(new Set(cards.map((c) => c.id)));
+              setChoice(null);
+            }}
+          />
+        )}
         <div class={`status-msg${myTurn || returning || tributing ? ' mine' : ''}`}>{center}</div>
         <div class="actions">
           {myTurn && (
@@ -545,21 +558,57 @@ function Counter({ counter, level }: { counter: CardCounter; level: number }) {
 const SUIT_NAMES: Record<Suit, string> = { S: '黑桃', H: '红桃', C: '梅花', D: '方块' };
 
 /** 同花顺提示：♠ ♥ ♣ ♦ 四个花色，手里能组成这个花色的同花顺就亮起，否则是灰色 */
-function StraightFlushHint({ hand, level }: { hand: readonly Card[]; level: number }) {
+interface StraightFlushHintProps {
+  hand: readonly Card[];
+  level: number;
+  /** 锁定组里的牌：有两张同样的牌时优先选没锁定的 */
+  locked: ReadonlySet<number>;
+  /** 进贡、还贡时只能选一张，不响应点击 */
+  disabled: boolean;
+  onPick(cards: readonly Card[]): void;
+}
+
+/**
+ * 同花顺提示：♠ ♥ ♣ ♦ 四个花色，手里能组成这个花色的同花顺就亮起，否则是灰色。
+ * 点亮起的花色选中那组同花顺；同一花色有几种组法时，再点切换到下一种。
+ */
+function StraightFlushHint({ hand, level, locked, disabled, onPick }: StraightFlushHintProps) {
   const handKey = hand.map((c) => c.id).join(',');
-  const lit = useMemo(() => new Set(straightFlushSuits(hand, level)), [handKey, level]);
+  const options = useMemo(
+    () => Object.fromEntries(SUITS.map((s) => [s, straightFlushOptions(hand, s, level, undefined, locked)])) as Record<Suit, Card[][]>,
+    [handKey, level, locked],
+  );
+  const next = useRef<Record<string, number>>({});
+  useEffect(() => {
+    next.current = {};
+  }, [handKey]);
+
+  const pick = (s: Suit) => {
+    const list = options[s];
+    if (list.length === 0 || disabled) return;
+    const i = next.current[s] ?? 0;
+    next.current = { [s]: i + 1 };
+    onPick(list[i % list.length]);
+  };
+
   return (
-    <div class="sf-hint" title="能组成同花顺的花色会亮起">
+    <div class="sf-hint" title="能组成同花顺的花色会亮起，点一下选中">
       <span class="sf-label">同花顺</span>
-      {SUITS.map((s) => (
-        <span
-          key={s}
-          class={`sf-suit ${s === 'H' || s === 'D' ? 'red' : 'black'}${lit.has(s) ? ' on' : ''}`}
-          aria-label={`${SUIT_NAMES[s]}${lit.has(s) ? '可以' : '不能'}组成同花顺`}
-        >
-          {SUIT_SYMBOLS[s]}
-        </span>
-      ))}
+      {SUITS.map((s) => {
+        const on = options[s].length > 0;
+        return (
+          <button
+            key={s}
+            type="button"
+            class={`sf-suit ${s === 'H' || s === 'D' ? 'red' : 'black'}${on ? ' on' : ''}`}
+            disabled={!on || disabled}
+            onClick={() => pick(s)}
+            aria-label={on ? `选中${SUIT_NAMES[s]}同花顺` : `${SUIT_NAMES[s]}不能组成同花顺`}
+          >
+            {SUIT_SYMBOLS[s]}
+          </button>
+        );
+      })}
     </div>
   );
 }

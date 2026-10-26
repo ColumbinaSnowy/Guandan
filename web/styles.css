@@ -503,6 +503,10 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 }
 .sf-label { font-size: 12px; color: var(--parchment-soft); margin-right: 2px; }
 .sf-suit {
+  font: inherit;
+  border: 0;
+  padding: 0;
+  cursor: default;
   width: 24px;
   height: 26px;
   border-radius: 4px;
@@ -515,7 +519,10 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   background: rgba(255, 255, 255, 0.05);
   transition: background 0.2s, box-shadow 0.2s;
 }
-.sf-suit.on { background: var(--paper); box-shadow: 0 0 0 1.5px var(--brass), 0 0 10px rgba(212, 173, 98, 0.55); }
+.sf-suit.on { background: var(--paper); box-shadow: 0 0 0 1.5px var(--brass), 0 0 10px rgba(212, 173, 98, 0.55); cursor: pointer; }
+.sf-suit.on:active:not(:disabled) { transform: translateY(1px); }
+/* 进贡、还贡时暂时点不了，但仍然显示亮起 */
+.sf-suit.on:disabled { cursor: default; opacity: 0.6; }
 .sf-suit.on.red { color: var(--card-red); }
 .sf-suit.on.black { color: var(--card-black); }
 

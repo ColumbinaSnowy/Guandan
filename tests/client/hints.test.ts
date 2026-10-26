@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { countOutside, defineRules, identify, parseCards, straightFlushSuits } from '../../src';
+import {
+  cardLabel,
+  countOutside,
+  defineRules,
+  identify,
+  parseCards,
+  straightFlushOptions,
+  straightFlushSuits,
+  type Card,
+} from '../../src';
+
+const labels = (cards: readonly Card[]) => cards.map(cardLabel).join(' ');
 
 const L = 2; // ♥2 是逢人配
 
@@ -61,6 +72,37 @@ describe('同花顺提示', () => {
 
   it('关掉逢人配后红桃级牌不能补牌', () => {
     expect(straightFlushSuits(parseCards('♣3 ♣4 ♣6 ♣7 ♥2'), L, defineRules({ wildcards: false }))).toEqual([]);
+  });
+
+  it('点亮起的花色选中的牌：正好是那个花色的同花顺', () => {
+    const hand = parseCards('♠3 ♠4 ♠5 ♠6 ♠7 ♠8 ♣9 ♥K');
+    const options = straightFlushOptions(hand, 'S', L);
+    // ♠4-8 和 ♠3-7 两种，大的在前
+    expect(options.map(labels)).toEqual(['♠4 ♠5 ♠6 ♠7 ♠8', '♠3 ♠4 ♠5 ♠6 ♠7']);
+    for (const cards of options) expect(identify(cards, L).map((p) => p.type)).toContain('straightFlush');
+  });
+
+  it('不用逢人配的组法排在前面', () => {
+    const hand = parseCards('♦9 ♦10 ♦J ♦Q ♦K ♦5 ♦6 ♦8 ♥2');
+    const options = straightFlushOptions(hand, 'D', L);
+    // 不用逢人配的里面最大的是 ♦9-K
+    expect(labels(options[0])).toBe('♦9 ♦10 ♦J ♦Q ♦K');
+    // 用了逢人配的组法都排在不用的后面
+    const usesWild = options.map((cards) => cards.some((c) => cardLabel(c) === '♥2'));
+    expect(usesWild).toContain(true);
+    expect(usesWild.indexOf(true)).toBeGreaterThan(usesWild.lastIndexOf(false));
+  });
+
+  it('同一张牌有两张时优先用没锁定的', () => {
+    const hand = parseCards('♠3 ♠4 ♠5 ♠6 ♠7 ♠7');
+    const lockedSeven = hand[4];
+    const [cards] = straightFlushOptions(hand, 'S', L, undefined, new Set([lockedSeven.id]));
+    expect(cards.map((c) => c.id)).toContain(hand[5].id);
+    expect(cards.map((c) => c.id)).not.toContain(lockedSeven.id);
+  });
+
+  it('组不成的花色没有选项', () => {
+    expect(straightFlushOptions(parseCards('♠3 ♠4 ♠6 ♠8'), 'S', L)).toEqual([]);
   });
 
   it('和规则引擎的判断一致：提示亮起的花色确实能组成同花顺', () => {

@@ -36,19 +36,40 @@ export function countOutside(
 }
 
 /**
+ * 手里某个花色能组成的所有同花顺，每种给出一组具体的牌。
+ * 红桃级牌（逢人配）可以补缺的牌；A 可以当 1（A2345）也可以当 14（10JQKA）。
+ * 排序：少用逢人配的在前，同样多时大的在前。同一张牌有两张时优先用没锁定的（avoid 里的尽量不用）。
+ */
+export function straightFlushOptions(
+  hand: readonly Card[],
+  suit: Suit,
+  level: number,
+  rules: RuleConfig = DEFAULT_RULES,
+  avoid: ReadonlySet<number> = new Set(),
+): Card[][] {
+  const wilds = hand.filter((c) => isWildcard(c, level, rules));
+  const pool = hand.filter((c) => c.suit === suit && !isWildcard(c, level, rules));
+  const pick = (rank: number) =>
+    pool.find((c) => c.rank === rank && !avoid.has(c.id)) ?? pool.find((c) => c.rank === rank);
+  const options: { cards: Card[]; wilds: number; top: number }[] = [];
+  for (let start = rules.aceLowInSequences ? 1 : 2; start + 4 <= ACE; start++) {
+    const cards: Card[] = [];
+    let missing = 0;
+    for (let r = start; r < start + 5; r++) {
+      const card = pick(r === 1 ? ACE : r);
+      if (card) cards.push(card);
+      else missing++;
+    }
+    // 至少要有一张这个花色的自然牌，不能全靠逢人配
+    if (missing > wilds.length || missing === 5) continue;
+    options.push({ cards: [...cards, ...wilds.slice(0, missing)], wilds: missing, top: start + 4 });
+  }
+  return options.sort((a, b) => a.wilds - b.wilds || b.top - a.top).map((o) => o.cards);
+}
+
+/**
  * 手里能组成同花顺的花色（按 ♠ ♥ ♣ ♦ 的顺序）。
- * 红桃级牌（逢人配）可以补同花顺里缺的牌；A 可以当 1（A2345）也可以当 14（10JQKA）。
  */
 export function straightFlushSuits(hand: readonly Card[], level: number, rules: RuleConfig = DEFAULT_RULES): Suit[] {
-  const wilds = hand.filter((c) => isWildcard(c, level, rules)).length;
-  return SUITS.filter((suit) => {
-    const ranks = new Set(hand.filter((c) => c.suit === suit && !isWildcard(c, level, rules)).map((c) => c.rank));
-    for (let start = rules.aceLowInSequences ? 1 : 2; start + 4 <= ACE; start++) {
-      let missing = 0;
-      for (let r = start; r < start + 5; r++) if (!ranks.has(r === 1 ? ACE : r)) missing++;
-      // 至少要有一张这个花色的自然牌，不能全靠逢人配
-      if (missing <= wilds && missing < 5) return true;
-    }
-    return false;
-  });
+  return SUITS.filter((suit) => straightFlushOptions(hand, suit, level, rules).length > 0);
 }

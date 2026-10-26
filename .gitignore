@@ -4,3 +4,5 @@ dist/
 *.log
 # 部署配置（含 TURN 密码），不提交
 .env*.local
+# 界面测试截图
+e2e/shots/

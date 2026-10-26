@@ -60,21 +60,36 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | `npm run typecheck` | 分别检查引擎（tsconfig.json）和界面（tsconfig.web.json） |
 | `npm run simulate` | 机器人对打多局，看胜率和各难度表现 |
 | `npm run build` | 构建到 dist/ |
+| `npm run e2e` | 界面测试（见下面） |
 
 ### 测试用的地址参数
 
 - `?botDelay=40`：机器人每步固定 40 毫秒，默认是随机的 0.8 到 2 秒。
 - `?turn=0`：不限出牌时间。
 
-### 界面测试
+### 界面测试（e2e/）
 
-- 用 playwright-core 驱动本机安装的 Edge（`channel: 'msedge'`），测过手机横屏和竖屏（iPhone 13、Pixel 7）、电脑、4 个标签页联机。
-- 这些测试脚本目前放在会话的临时目录里，没有放进仓库（见「已知问题」）。
+- 用 playwright-core 驱动本机安装的 Edge（`channel: 'msedge'`），不另外下载浏览器。
+- `npm run e2e` 跑全部；`npm run e2e -- spectate partner` 只跑其中几个。
+- 5173 端口已经有 `npm run dev` 在跑时直接用它，否则自己启动开发服务器。
+- 每个脚本在检查不通过时打印「错误」，run.mjs 据此判断通过还是失败。截图在 `e2e/shots/`（不提交）。
+
+| 名字 | 测什么 |
+| --- | --- |
+| desktop | 电脑：理牌、右键菜单、进贡（含选错提示「不合规定」）、还贡、打两局 |
+| mobile | iPhone 13、Pixel 7 横竖屏：布局不超出屏幕、点牌、滑动多选、长按菜单、打一局 |
+| online | 4 个标签页联机打一局 |
+| partner | 出完后看队友的手牌：张数、居中、只能看 |
+| spectate | 观战位：房间页、切换视角、全部手牌、出牌记录、手机布局、结算 |
+| sf | 点同花顺花色选中那组牌 |
+| dbltap | iOS 快速连点：两次都生效，页面不放大 |
+
+机器人出牌带随机性，partner 和 sf 偶尔遇不到要测的牌面，这时会说明没测到，不算失败。
 
 ### 每次改完
 
 1. 运行 `npm test` 和 `npm run typecheck`。
-2. 改了界面的话，在浏览器里实际看一遍，手机布局也要看。
+2. 改了界面的话，跑相关的 `npm run e2e -- …`，并看截图，手机布局也要看。
 3. 提交时，把提交说明写进 UTF-8 文件，再用 `git commit -F 文件` 提交。直接在命令行写中文会乱码。
 
 ## 完成到哪一步
@@ -209,15 +224,14 @@ powershell -ExecutionPolicy Bypass -File deploy\upload.ps1 -Server ubuntu@119.28
 - **TURN 账号是公开的：** 账号会被构建进网页，任何人都能看到，只能靠 coturn 限制用量来防滥用。要换密码，得同时改服务器和 `.env.production.local`，再重新上传。
 - **STUN 不保证长期可用：** 用的是小米、B 站、芒果 TV 的公共 STUN，它们都不是正式开放的服务。连不上时，靠自己的 TURN 兜底。
 - **iOS 地址栏：** 在 iOS Safari 里没法隐藏地址栏，只有「添加到主屏幕」后才能全屏。
-- **界面测试脚本不在仓库里：** playwright 界面测试脚本放在会话的临时目录，以后可能丢失。
 - **没有远程备份：** git 没有配置远程仓库，代码只在这台电脑上。
 
 ## 下一步计划
 
-以下只是建议，用户还没确认要做：
+用户已确认以下计划（2026-10-27）。
 
-1. 把 git 推到一个私有的远程仓库（例如 Gitee 或 GitHub），做个备份。
-2. 把 playwright 界面测试脚本整理进仓库（例如放在 `e2e/` 目录），并加一个 `npm run e2e` 命令。
+1. 把 git 推到一个私有的远程仓库（例如 Gitee 或 GitHub），做个备份。需要用户先建好仓库或提供账号。
+2. ~~把界面测试脚本整理进仓库~~：已完成，见 `e2e/` 和 `npm run e2e`。
 3. 房主建房时加「允许观战」开关，防止观战的人报牌。
 4. 房主掉线时让房间能继续：例如把房间状态同步给其他人，房主掉线后换一个人当主机。或者改成由服务器托管房间。
 5. 继续根据用户试玩反馈，调整 AI 和手机界面。

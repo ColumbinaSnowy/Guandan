@@ -46,7 +46,8 @@
   color-scheme: dark;
 }
 
-* { box-sizing: border-box; }
+/* 每个元素都声明：不响应双击缩放（iOS 不一定从祖先元素继承这个设置）；手牌区另外设成 none */
+* { box-sizing: border-box; touch-action: manipulation; }
 
 html, body {
   margin: 0;
@@ -64,7 +65,8 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-input, select { -webkit-user-select: text; user-select: text; }
+/* 字号小于 16px 的输入框和下拉框，iOS 一点就会自动放大页面，所以这里不能更小 */
+input, select { -webkit-user-select: text; user-select: text; font-size: max(16px, 1em) !important; }
 
 :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 

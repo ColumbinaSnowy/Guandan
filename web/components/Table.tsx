@@ -425,7 +425,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
         ) : mySeat === null ? (
           <div class="spectator">
             你在旁观，没有入座
-            {view.watchers.some((w) => w === null) && (
+            {view.settings.allowWatch && view.watchers.some((w) => w === null) && (
               <button class="btn small" onClick={() => send({ t: 'watch', slot: view.watchers.findIndex((w) => w === null) })}>
                 进入观战位
               </button>

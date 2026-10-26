@@ -30,7 +30,13 @@ for (let i = 0; i < 4; i++) {
   await clickText(host, '设为');
   await host.waitForTimeout(80);
 }
-check(await clickText(host, '观战'), '房主不入座，点「观战」');
+// 先关掉观战看看，再打开
+await clickText(host, '观战：允许');
+await host.waitForFunction(() => document.querySelector('.watch-slots')?.textContent === '房主关闭了观战');
+check(!(await host.locator('.watch-slot button').count()), '关闭观战后房间页没有「观战」按钮');
+await clickText(host, '观战：关');
+await host.waitForSelector('.watch-slot button');
+check(await clickText(host, '观战'), '重新允许后，房主不入座，点「观战」');
 
 // 手机横屏的联机客户端坐第二个观战位
 const phone = await newPage({ ...devices['iPhone 13 landscape'] }, '手机观战');

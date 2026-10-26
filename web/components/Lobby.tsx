@@ -44,6 +44,9 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
               {view.settings.cardCounter ? '开启' : '关闭'}
             </span>
           </div>
+          {!view.settings.allowWatch ? (
+            <div class="watch-slots muted">房主关闭了观战</div>
+          ) : (
           <div class="watch-slots">
             {view.watchers.map((w, i) => (
               <div key={i} class="watch-slot">
@@ -67,6 +70,7 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
               </div>
             ))}
           </div>
+          )}
         </div>
         {view.seats.map((s) => (
           <LobbySeat key={s.seat} seat={s} view={view} send={send} difficulty={difficulty} />
@@ -106,6 +110,14 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
               title="开启后每人都能看到外面还剩几张大小王和级牌"
             >
               记牌器：{view.settings.cardCounter ? '开' : '关'}
+            </button>
+            <button
+              class={`btn toggle${view.settings.allowWatch ? ' on' : ''}`}
+              aria-pressed={view.settings.allowWatch}
+              onClick={() => send({ t: 'settings', allowWatch: !view.settings.allowWatch })}
+              title="观战的人能看到所有人的手牌；关掉可以防止有人给玩家报牌"
+            >
+              观战：{view.settings.allowWatch ? '允许' : '关'}
             </button>
             <button class="btn primary big" disabled={!canStart} onClick={() => send({ t: 'start' })}>
               开始

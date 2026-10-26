@@ -92,7 +92,7 @@ export class HostRoom {
         watchers: [null, null],
         ready: [],
         phase: 'lobby',
-        settings: { turnSeconds: options.turnSeconds ?? DEFAULT_TURN_SECONDS, cardCounter: false },
+        settings: { turnSeconds: options.turnSeconds ?? DEFAULT_TURN_SECONDS, cardCounter: false, allowWatch: true },
         match: newMatch(options.rules ?? DEFAULT_RULES),
         round: null,
         turnDeadline: null,
@@ -113,6 +113,7 @@ export class HostRoom {
     data.settings = {
       turnSeconds: data.settings?.turnSeconds ?? DEFAULT_TURN_SECONDS,
       cardCounter: data.settings?.cardCounter ?? false,
+      allowWatch: data.settings?.allowWatch ?? true,
     };
     data.logSeq ??= data.log.length;
     data.seats = data.seats.map((o) => (o?.kind === 'bot' ? { ...o, difficulty: o.difficulty ?? 'normal' } : o));
@@ -210,6 +211,7 @@ export class HostRoom {
       case 'ping':
         return;
       case 'watch': {
+        if (!d.settings.allowWatch) throw new GameError('房主关闭了观战');
         if (this.seatOf(playerId) !== null) throw new GameError('已经入座了，先离座才能观战');
         const holder = d.watchers[msg.slot];
         if (holder && holder !== playerId) throw new GameError('这个观战位已经有人了');
@@ -262,7 +264,10 @@ export class HostRoom {
         d.settings = {
           turnSeconds: msg.turnSeconds ?? d.settings.turnSeconds,
           cardCounter: msg.cardCounter ?? d.settings.cardCounter,
+          allowWatch: msg.allowWatch ?? d.settings.allowWatch,
         };
+        // 关掉观战：已经坐在观战位上的人（包括房主）都请出去
+        if (!d.settings.allowWatch) d.watchers = [null, null];
         return;
       case 'start': {
         this.requireHost(playerId, '只有房主能开始游戏');

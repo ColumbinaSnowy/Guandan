@@ -178,6 +178,29 @@ describe('观战位', () => {
     for (const id of ['host', 'p1', 'p2', 'p3', 'w2']) expect(room.view(id).spectate).toBeNull();
   });
 
+  it('房主关闭观战：坐着的观战者被请出去，之后谁都不能观战；只有房主能改、只能在房间页改', () => {
+    const room = HostRoom.create('444444', HOST, '房主');
+    room.connect('w1', '甲观');
+    room.handle('w1', { t: 'watch', slot: 0 });
+    room.handle(HOST, { t: 'watch', slot: 1 });
+    expect(() => room.handle('w1', { t: 'settings', allowWatch: false })).toThrow('房主');
+    room.handle(HOST, { t: 'settings', allowWatch: false });
+    expect(room.view(HOST).settings.allowWatch).toBe(false);
+    expect(room.view(HOST).watchers).toEqual([null, null]);
+    expect(() => room.handle('w1', { t: 'watch', slot: 0 })).toThrow('关闭了观战');
+    expect(() => room.handle(HOST, { t: 'watch', slot: 0 })).toThrow('关闭了观战');
+    room.handle(HOST, { t: 'settings', allowWatch: true });
+    room.handle('w1', { t: 'watch', slot: 0 });
+    expect(room.view(HOST).watchers[0]?.name).toBe('甲观');
+  });
+
+  it('旧存档没有 allowWatch 时默认允许观战', () => {
+    const room = HostRoom.create('555555', HOST, '房主');
+    const data = JSON.parse(room.serialize());
+    delete data.settings.allowWatch;
+    expect(HostRoom.restore(JSON.stringify(data)).view(HOST).settings.allowWatch).toBe(true);
+  });
+
   it('掉线后观战位空出来；入座会离开观战位', () => {
     const room = HostRoom.create('333333', HOST, '房主');
     room.connect('w1', '甲观');

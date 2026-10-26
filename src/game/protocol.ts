@@ -18,7 +18,7 @@ export type ClientMessage =
   | { t: 'watch'; slot: number }
   | { t: 'unwatch' }
   | { t: 'start' }
-  | { t: 'settings'; turnSeconds?: number; cardCounter?: boolean }
+  | { t: 'settings'; turnSeconds?: number; cardCounter?: boolean; allowWatch?: boolean }
   | { t: 'play'; cardIds: number[]; choice?: { type: PatternType; rank: number } }
   | { t: 'pass' }
   | { t: 'return'; cardId: number };
@@ -37,6 +37,8 @@ export interface RoomSettings {
   readonly turnSeconds: number;
   /** 记牌器：显示外面还剩几张大小王和级牌 */
   readonly cardCounter: boolean;
+  /** 允许观战：关闭时没有人能坐观战位（观战的人能看到全场手牌，可能给玩家报牌） */
+  readonly allowWatch: boolean;
 }
 
 export interface SeatView {
@@ -166,10 +168,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'settings': {
       const turnOk = m.turnSeconds === undefined || (isInt(m.turnSeconds) && m.turnSeconds >= 0 && m.turnSeconds <= 300);
       const counterOk = m.cardCounter === undefined || typeof m.cardCounter === 'boolean';
-      if (!turnOk || !counterOk || (m.turnSeconds === undefined && m.cardCounter === undefined)) return null;
-      const msg: { t: 'settings'; turnSeconds?: number; cardCounter?: boolean } = { t: 'settings' };
+      const watchOk = m.allowWatch === undefined || typeof m.allowWatch === 'boolean';
+      if (!turnOk || !counterOk || !watchOk) return null;
+      if (m.turnSeconds === undefined && m.cardCounter === undefined && m.allowWatch === undefined) return null;
+      const msg: { t: 'settings'; turnSeconds?: number; cardCounter?: boolean; allowWatch?: boolean } = { t: 'settings' };
       if (m.turnSeconds !== undefined) msg.turnSeconds = m.turnSeconds as number;
       if (m.cardCounter !== undefined) msg.cardCounter = m.cardCounter as boolean;
+      if (m.allowWatch !== undefined) msg.allowWatch = m.allowWatch as boolean;
       return msg;
     }
     case 'play': {

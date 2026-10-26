@@ -872,6 +872,26 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .compact .hand-area { padding: 0 6px 2px; }
 .compact .lobby-seat { width: 160px; padding: 6px 8px; }
 .compact .lobby-seat .seat-name { font-size: 15px; }
+/* 窄屏房间页：上下两个座位改成一行，给台呢中间的文字让出高度 */
+.compact .lobby-seat.top,
+.compact .lobby-seat.bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  max-width: 64%;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+.compact .lobby-seat.top { top: 2%; }
+.compact .lobby-seat.bottom { bottom: 2%; }
+.compact .lobby-seat.top .seat-buttons,
+.compact .lobby-seat.bottom .seat-buttons { margin-top: 0; flex-wrap: nowrap; }
+/* 台呢中间的文字收紧 */
+.compact .lobby-felt { gap: 4px; }
+.compact .team-legend { gap: 1px; font-size: 12px; }
+.compact .watch-slot { font-size: 12px; }
+.compact .watch-slots { gap: 8px; }
 .compact .home-card { padding: 14px 22px 18px; gap: 8px; }
 .compact .logo-seal { font-size: 30px; }
 .compact .logo-sub { font-size: 13px; }

@@ -58,12 +58,25 @@ async function setupBotRoom(page, name) {
   if (process.env.COUNTER) {
     await clickText(page, '记牌器');
     await page.waitForTimeout(100);
-    const lobby = await page.evaluate(() => {
-      const el = document.querySelector('.lobby-actions');
-      return { overflow: el.scrollWidth - el.clientWidth, toggle: [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('记牌器'))?.textContent };
-    });
-    console.log(`  房间页：${lobby.toggle}，下方按钮栏溢出 ${lobby.overflow}px`);
   }
+  // 房主的设置按钮（难度、时限、记牌器、观战、开始）在手机上也要放得下
+  const lobby = await page.evaluate(() => {
+    const el = document.querySelector('.lobby-actions');
+    const r = el.getBoundingClientRect();
+    const inside = [...el.children].every((c) => {
+      const b = c.getBoundingClientRect();
+      return b.left >= r.left - 1 && b.right <= r.right + 1;
+    });
+    // 台呢中间的文字（队伍、设置、观战位）有没有被座位卡片挡住
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const texts = [...document.querySelectorAll('.lobby-felt span, .watch-slot')].map((e) => e.getBoundingClientRect());
+    const seats = [...document.querySelectorAll('.lobby-seat')].map((e) => e.getBoundingClientRect());
+    const covered = texts.filter((t) => seats.some((s) => hit(t, s))).length;
+    return { overflow: el.scrollWidth - el.clientWidth, inside, covered };
+  });
+  const bad = lobby.overflow > 0 || !lobby.inside || lobby.covered > 0;
+  console.log(`  房间页：下方按钮栏溢出 ${lobby.overflow}px，台呢上被座位挡住的文字 ${lobby.covered} 处${bad ? ' → 错误' : ''}`);
+  await page.screenshot({ path: SHOTS + `lobby-${name}-${page.viewportSize().width}x${page.viewportSize().height}.png` });
 }
 
 /** 轮到自己时：先「提示」，能出就出，有多种牌型就选第一个，否则不出；还贡时点一张能还的牌 */

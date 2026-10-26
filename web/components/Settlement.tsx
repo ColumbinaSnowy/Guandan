@@ -19,8 +19,8 @@ export function Settlement({ view, send }: { view: PlayerView; send(msg: ClientM
         <div class="places">
           {round.finishOrder.map((seat, i) => (
             <div key={seat} class={`place team${seat % 2}`}>
-              <span class="place-name">{PLACE_NAMES[i]}</span>
-              <span>{view.seats[seat].name}</span>
+              <span class={i === 0 ? 'seal stamp' : 'place-name'}>{PLACE_NAMES[i]}</span>
+              <span class="place-player">{view.seats[seat].name}</span>
             </div>
           ))}
         </div>
@@ -31,7 +31,7 @@ export function Settlement({ view, send }: { view: PlayerView; send(msg: ClientM
             return (
               <div key={t} class={`team-result team${t}`}>
                 <div class="team-result-name">{TEAM_NAMES[t]}（座位{t + 1}、{t + 3}）</div>
-                <div class="team-result-up">
+                <div class={`team-result-up${won ? '' : ' lost'}`}>
                   {won && !over ? `升 ${result.levelUp} 级` : won ? '过 A！' : '未升级'}
                 </div>
                 <div>

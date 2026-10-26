@@ -43,8 +43,12 @@ export function Home(props: HomeProps) {
   return (
     <div class="home">
       <div class="home-card">
-        <div class="logo">
-          <span class="red">♥</span>掼蛋<span>♠</span>
+        <div class="logo" aria-label="掼蛋">
+          <span class="seal logo-seal">
+            <span>掼</span>
+            <span>蛋</span>
+          </span>
+          <span class="logo-sub">约上三位朋友，开一桌</span>
         </div>
         {!entered ? (
           <>
@@ -102,10 +106,13 @@ export function Home(props: HomeProps) {
         )}
         {shownError && <div class="error">{shownError}</div>}
       </div>
-      <div class="net-info">
-        信令 {sig.secure ? 'https' : 'http'}://{sig.host}:{sig.port}
-        {sig.path} · STUN {props.net.iceServers.length ? props.net.iceServers.map((s) => String(s.urls)).join('，') : '无'}
-      </div>
+      {/* 联机配置只在开发时显示，方便调试；玩家用不到 */}
+      {import.meta.env.DEV && (
+        <div class="net-info">
+          信令 {sig.secure ? 'https' : 'http'}://{sig.host}:{sig.port}
+          {sig.path}，STUN {props.net.iceServers.length ? props.net.iceServers.map((s) => String(s.urls)).join('，') : '无'}
+        </div>
+      )}
     </div>
   );
 }

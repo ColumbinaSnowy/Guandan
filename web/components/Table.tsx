@@ -429,8 +429,11 @@ function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
   return (
     <div class="topbar">
       <div class="level-chip">
-        级牌 <b>{rankName(level)}</b>
-        <span class="wild-hint">♥{rankName(level)} 逢人配</span>
+        <span class="seal">{rankName(level)}</span>
+        <span class="level-text">
+          级牌
+          <small>♥{rankName(level)} 逢人配</small>
+        </span>
       </div>
       {[0, 1].map((t) => (
         <div key={t} class={`team-chip team${t}${declarer === t ? ' declarer' : ''}`}>
@@ -438,9 +441,8 @@ function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
         </div>
       ))}
       <div class="spacer" />
-      <div class="room-chip">
-        第 {view.roundNo} 局 · 房间 {view.code}
-      </div>
+      <div class="room-chip">第 {view.roundNo} 局</div>
+      <div class="room-chip">房间 {view.code}</div>
       <button class="btn small ghost" onClick={onLeave}>
         离开
       </button>
@@ -449,15 +451,19 @@ function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
 }
 
 /**
- * 座位下方的状态文字。按掼蛋的习惯，别人剩 10 张及以下才报牌（显示具体张数），
- * 10 张以上不显示；自己的张数总是显示。
+ * 座位上的状态：出完了盖名次章；剩 10 张及以下盖「报 N」章（按掼蛋的习惯，别人 10 张以上不显示张数）；
+ * 自己的张数总是显示。
  */
-function seatStatus(seat: SeatView, view: PlayerView, mine = false): { text: string; alert: boolean } {
-  if (seat.place) return { text: `已出完 · ${PLACE_NAMES[seat.place - 1]}`, alert: false };
-  if (!view.round) return { text: '', alert: false };
+function SeatStatus({ seat, view, mine = false }: { seat: SeatView; view: PlayerView; mine?: boolean }) {
+  if (seat.place) return <span class="seal stamp">{PLACE_NAMES[seat.place - 1]}</span>;
+  if (!view.round) return null;
   const reported = seat.cardCount > 0 && seat.cardCount <= REPORT_AT;
-  if (mine) return { text: `剩 ${seat.cardCount} 张`, alert: reported };
-  return reported ? { text: `报牌：剩 ${seat.cardCount} 张`, alert: true } : { text: '', alert: false };
+  return (
+    <>
+      {mine && <span class="seat-count">剩 {seat.cardCount} 张</span>}
+      {reported && <span class="seal report">报 {seat.cardCount}</span>}
+    </>
+  );
 }
 
 function Countdown({ seconds }: { seconds: number }) {
@@ -475,18 +481,17 @@ function isActive(view: PlayerView, seat: Seat): boolean {
 
 function SeatPanel({ pos, seat, view, remaining }: { pos: string; seat: SeatView; view: PlayerView; remaining: number | null }) {
   const active = isActive(view, seat.seat);
-  const status = seatStatus(seat, view);
   return (
     <div class={`seat-panel ${pos} team${seat.seat % 2}${active ? ' active' : ''}${seat.place ? ' done' : ''}`}>
       <div class="avatar">{seat.name.slice(0, 1) || '?'}</div>
       <div class="seat-info">
         <div class="seat-name">
           <span class="name-text">{seat.name}</span>
-          {seat.kind === 'bot' && <span class="tag">机器人·{DIFFICULTY_NAMES[seat.difficulty ?? 'normal']}</span>}
           {seat.kind === 'human' && !seat.connected && <span class="tag off">掉线</span>}
         </div>
-        {status.text && <div class={`seat-count${status.alert ? ' alert' : ''}`}>{status.text}</div>}
+        {seat.kind === 'bot' && <div class="seat-sub">机器人 · {DIFFICULTY_NAMES[seat.difficulty ?? 'normal']}</div>}
       </div>
+      <SeatStatus seat={seat} view={view} />
       {active && remaining !== null && <Countdown seconds={remaining} />}
     </div>
   );
@@ -495,11 +500,10 @@ function SeatPanel({ pos, seat, view, remaining }: { pos: string; seat: SeatView
 function MyInfo({ seat, view, remaining }: { seat: SeatView | null; view: PlayerView; remaining: number | null }) {
   if (!seat) return <div class="my-info" />;
   const active = isActive(view, seat.seat);
-  const status = seatStatus(seat, view, true);
   return (
     <div class={`my-info team${seat.seat % 2}${active ? ' active' : ''}`}>
-      <span class="seat-name">{seat.name}（你）</span>
-      <span class={`seat-count${status.alert ? ' alert' : ''}`}>{status.text}</span>
+      <span class="seat-name">{seat.name}</span>
+      <SeatStatus seat={seat} view={view} mine />
       {active && remaining !== null && <Countdown seconds={remaining} />}
     </div>
   );

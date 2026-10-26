@@ -1,0 +1,17 @@
+{
+  "name": "guandan-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "掼蛋规则引擎：纯 TypeScript，不依赖 Node.js API，可直接在浏览器中运行",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  }
+}

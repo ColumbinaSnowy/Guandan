@@ -1,0 +1,16 @@
+{
+  // 只检查 src：lib 只给 ES2020、types 置空，这样 src 里一旦用到 Node.js（或 DOM）专有 API 就会编译报错，
+  // 保证规则引擎在浏览器（房主模式）和 Node 里都能直接运行。
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2020"],
+    "types": [],
+    "strict": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}

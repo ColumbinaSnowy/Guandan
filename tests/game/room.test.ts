@@ -140,6 +140,41 @@ describe('入座与开局', () => {
   });
 });
 
+describe('记牌器', () => {
+  it('默认关闭：视图里没有记牌器', () => {
+    const room = humanRoom(41);
+    nextRound(room);
+    expect(room.view(HOST).settings.cardCounter).toBe(false);
+    expect(room.view(HOST).counter).toBeNull();
+  });
+
+  it('房主开启后，每人看到的是按自己手牌和已出的牌算出的「外面还剩」', () => {
+    const room = humanRoom(42);
+    expect(() => room.handle('p1', { t: 'settings', cardCounter: true })).toThrow('房主');
+    room.handle(HOST, { t: 'settings', cardCounter: true });
+    expect(room.view(HOST).settings.turnSeconds).toBe(30);
+    nextRound(room);
+    // 打几手，让一些牌公开
+    for (let i = 0; i < 12; i++) {
+      const r = room.state.round!;
+      const o = room.state.seats[r.turn] as { playerId: string };
+      room.handle(o.playerId, chooseBotMove(r, r.turn));
+    }
+    const round = room.state.round!;
+    const played = round.history.flatMap((h) => h.pattern?.cards ?? []);
+    for (const [id, seat] of [['host', 0], ['p1', 1], ['p2', 2], ['p3', 3]] as const) {
+      const counter = room.view(id).counter!;
+      const seen = [...round.hands[seat], ...played];
+      expect(counter.bigJoker).toBe(2 - seen.filter((c) => c.rank === 17).length);
+      expect(counter.smallJoker).toBe(2 - seen.filter((c) => c.rank === 16).length);
+      expect(counter.level + counter.wild).toBe(8 - seen.filter((c) => c.rank === round.level).length);
+    }
+    // 没入座的旁观者没有记牌器
+    room.connect('w', '路人');
+    expect(room.view('w').counter).toBeNull();
+  });
+});
+
 describe('出牌时限', () => {
   function clock() {
     let t = 1_000_000;

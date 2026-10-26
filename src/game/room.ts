@@ -1,4 +1,5 @@
 import { SEATS, cardLabel, deal, rankName, sortHand, type Rng, type Seat } from '../cards';
+import { countOutside } from '../client/hints';
 import { DEFAULT_RULES, type RuleConfig } from '../rules';
 import { currentLevel, newMatch, settleRound, type MatchState, type RoundSettlement } from '../round';
 import { decideMove, decideReturn, decideTribute, type Difficulty } from './ai/strategy';
@@ -88,7 +89,7 @@ export class HostRoom {
         seats: [null, null, null, null],
         ready: [],
         phase: 'lobby',
-        settings: { turnSeconds: options.turnSeconds ?? DEFAULT_TURN_SECONDS },
+        settings: { turnSeconds: options.turnSeconds ?? DEFAULT_TURN_SECONDS, cardCounter: false },
         match: newMatch(options.rules ?? DEFAULT_RULES),
         round: null,
         turnDeadline: null,
@@ -105,7 +106,11 @@ export class HostRoom {
   static restore(json: string, options: RoomOptions = {}): HostRoom {
     const data = JSON.parse(json) as RoomData;
     data.players = data.players.map((p) => ({ ...p, connected: p.id === data.hostId }));
-    data.settings ??= { turnSeconds: DEFAULT_TURN_SECONDS };
+    // 旧版本保存的设置可能缺字段
+    data.settings = {
+      turnSeconds: data.settings?.turnSeconds ?? DEFAULT_TURN_SECONDS,
+      cardCounter: data.settings?.cardCounter ?? false,
+    };
     data.logSeq ??= data.log.length;
     data.seats = data.seats.map((o) => (o?.kind === 'bot' ? { ...o, difficulty: o.difficulty ?? 'normal' } : o));
     // 旧版本保存的牌局缺少后来新增的字段（进贡阶段、出牌记录），补上默认值
@@ -229,7 +234,10 @@ export class HostRoom {
       case 'settings':
         this.requireHost(playerId, '只有房主能修改设置');
         this.requireLobby();
-        d.settings = { ...d.settings, turnSeconds: msg.turnSeconds };
+        d.settings = {
+          turnSeconds: msg.turnSeconds ?? d.settings.turnSeconds,
+          cardCounter: msg.cardCounter ?? d.settings.cardCounter,
+        };
         return;
       case 'start': {
         this.requireHost(playerId, '只有房主能开始游戏');
@@ -369,6 +377,11 @@ export class HostRoom {
       hand: round && mySeat !== null ? sortHand(round.hands[mySeat], round.level) : [],
       lastResult: d.lastResult,
       settings: d.settings,
+      // 记牌器只用这个玩家自己的手牌和公开打出的牌计算；房主没开就不发
+      counter:
+        d.settings.cardCounter && round && mySeat !== null
+          ? countOutside(round.hands[mySeat], round.history.flatMap((h) => h.pattern?.cards ?? []), round.level, this.rules)
+          : null,
       log: d.log,
       logSeq: d.logSeq,
     };

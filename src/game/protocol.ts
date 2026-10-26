@@ -1,4 +1,5 @@
 import type { Card, Seat } from '../cards';
+import type { CardCounter } from '../client/hints';
 import type { PatternType } from '../patterns';
 import type { MatchState, RoundSettlement } from '../round';
 import type { CardTransfer } from '../tribute';
@@ -15,7 +16,7 @@ export type ClientMessage =
   | { t: 'setBot'; seat: Seat; bot: boolean; difficulty?: Difficulty }
   | { t: 'tribute'; cardId: number }
   | { t: 'start' }
-  | { t: 'settings'; turnSeconds: number }
+  | { t: 'settings'; turnSeconds?: number; cardCounter?: boolean }
   | { t: 'play'; cardIds: number[]; choice?: { type: PatternType; rank: number } }
   | { t: 'pass' }
   | { t: 'return'; cardId: number };
@@ -32,6 +33,8 @@ export type RoomPhase = 'lobby' | 'playing' | 'roundOver' | 'matchOver';
 export interface RoomSettings {
   /** 每次出牌的时限（秒），0 表示不限时 */
   readonly turnSeconds: number;
+  /** 记牌器：显示外面还剩几张大小王和级牌 */
+  readonly cardCounter: boolean;
 }
 
 export interface SeatView {
@@ -85,6 +88,8 @@ export interface PlayerView {
   readonly hand: readonly Card[];
   readonly lastResult: RoundSettlement | null;
   readonly settings: RoomSettings;
+  /** 记牌器（房主开启、并且你入座了才有） */
+  readonly counter: CardCounter | null;
   readonly log: readonly string[];
   /** 记录总条数（log 只保留最近几十条），客户端据此找出新增的记录 */
   readonly logSeq: number;
@@ -127,10 +132,15 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return isInt(m.cardId) ? { t: 'tribute', cardId: m.cardId } : null;
     case 'start':
       return { t: 'start' };
-    case 'settings':
-      return isInt(m.turnSeconds) && m.turnSeconds >= 0 && m.turnSeconds <= 300
-        ? { t: 'settings', turnSeconds: m.turnSeconds }
-        : null;
+    case 'settings': {
+      const turnOk = m.turnSeconds === undefined || (isInt(m.turnSeconds) && m.turnSeconds >= 0 && m.turnSeconds <= 300);
+      const counterOk = m.cardCounter === undefined || typeof m.cardCounter === 'boolean';
+      if (!turnOk || !counterOk || (m.turnSeconds === undefined && m.cardCounter === undefined)) return null;
+      const msg: { t: 'settings'; turnSeconds?: number; cardCounter?: boolean } = { t: 'settings' };
+      if (m.turnSeconds !== undefined) msg.turnSeconds = m.turnSeconds as number;
+      if (m.cardCounter !== undefined) msg.cardCounter = m.cardCounter as boolean;
+      return msg;
+    }
     case 'play': {
       if (!Array.isArray(m.cardIds) || m.cardIds.length > 27 || !m.cardIds.every(isInt)) return null;
       if (m.choice === undefined) return { t: 'play', cardIds: m.cardIds };

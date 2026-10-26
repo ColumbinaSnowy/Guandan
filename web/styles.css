@@ -299,6 +299,20 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .team-chip b { font-family: var(--font-index); font-size: 16px; }
 .team-chip.declarer { background: color-mix(in srgb, var(--team) 26%, rgba(0, 0, 0, 0.2)); }
 .room-chip { color: var(--parchment-soft); font-size: 13px; }
+/* 记牌器：一行，数字用牌面字体；出完了的压暗 */
+.counter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 13px;
+}
+.counter-title { color: var(--parchment-soft); font-size: 12px; }
+.counter-item { display: inline-flex; align-items: baseline; gap: 3px; }
+.counter-item b { font-family: var(--font-index); font-size: 16px; color: var(--brass); }
+.counter-item.gone { opacity: 0.35; }
 .room-code { font-size: 15px; }
 .room-code b { font-family: var(--font-index); font-size: 24px; letter-spacing: 0.12em; color: var(--brass); }
 
@@ -321,6 +335,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 }
 .team-legend { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .team-legend span { color: var(--team); font-weight: 600; }
+.team-legend .muted { color: var(--parchment-soft); font-weight: 400; }
 .lobby-seat {
   position: absolute;
   width: 196px;
@@ -349,6 +364,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   height: auto !important;
 }
 .turn-select { display: flex; align-items: center; gap: 6px; }
+.btn.toggle.on { border-color: var(--brass); color: var(--brass); background: rgba(212, 173, 98, 0.12); }
 .turn-select select {
   font: inherit;
   padding: 6px;
@@ -757,6 +773,10 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .compact .team-chip { font-size: 12px; padding: 1px 8px; }
 .compact .team-chip b { font-size: 13px; }
 .compact .room-chip { font-size: 11px; }
+.compact .round-no { display: none; }
+.compact .counter { gap: 6px; padding: 1px 6px; font-size: 11px; }
+.compact .counter-title { display: none; }
+.compact .counter-item b { font-size: 13px; }
 .compact .banner { top: 30px; font-size: 12px; }
 .compact .felt { margin: 0 8px 2px; border-radius: 18px; }
 .compact .seat-panel { min-width: 0; padding: 3px 8px 3px 4px; gap: 6px; }

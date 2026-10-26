@@ -1,7 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { defineRules, identify, parseCards, straightFlushSuits } from '../../src';
+import { countOutside, defineRules, identify, parseCards, straightFlushSuits } from '../../src';
 
 const L = 2; // ♥2 是逢人配
+
+describe('记牌器', () => {
+  it('开局：外面是除了自己手里以外的全部大小王和级牌', () => {
+    const hand = parseCards('大王 ♠2 ♥2 ♠3');
+    expect(countOutside(hand, [], L)).toEqual({ bigJoker: 1, smallJoker: 2, level: 5, wild: 1 });
+  });
+
+  it('打出去的牌不再算在外面', () => {
+    const played = parseCards('大王 小王 小王 ♣2 ♦2 ♥2');
+    expect(countOutside(parseCards('♠3'), played, L)).toEqual({ bigJoker: 1, smallJoker: 0, level: 4, wild: 1 });
+  });
+
+  it('全部出完或在自己手里时为 0', () => {
+    const hand = parseCards('大王 大王 小王 小王 ♠2 ♠2 ♣2 ♣2 ♦2 ♦2 ♥2 ♥2');
+    expect(countOutside(hand, [], L)).toEqual({ bigJoker: 0, smallJoker: 0, level: 0, wild: 0 });
+  });
+
+  it('关掉逢人配时红桃级牌算普通级牌', () => {
+    expect(countOutside(parseCards('♥2'), [], L, defineRules({ wildcards: false }))).toEqual({
+      bigJoker: 2,
+      smallJoker: 2,
+      level: 7,
+      wild: 0,
+    });
+  });
+});
 
 describe('同花顺提示', () => {
   it('五张同花色连续的牌：对应花色亮起', () => {

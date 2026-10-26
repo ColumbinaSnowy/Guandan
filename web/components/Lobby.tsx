@@ -39,6 +39,10 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
           <div class="team-legend">
             <span class="team0">队伍A：座位1、3</span>
             <span class="team1">队伍B：座位2、4</span>
+            <span class="muted">
+              出牌时限 {view.settings.turnSeconds === 0 ? '不限' : `${view.settings.turnSeconds} 秒`}，记牌器
+              {view.settings.cardCounter ? '开启' : '关闭'}
+            </span>
           </div>
         </div>
         {view.seats.map((s) => (
@@ -72,6 +76,14 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
                 ))}
               </select>
             </label>
+            <button
+              class={`btn toggle${view.settings.cardCounter ? ' on' : ''}`}
+              aria-pressed={view.settings.cardCounter}
+              onClick={() => send({ t: 'settings', cardCounter: !view.settings.cardCounter })}
+              title="开启后每人都能看到外面还剩几张大小王和级牌"
+            >
+              记牌器：{view.settings.cardCounter ? '开' : '关'}
+            </button>
             <button class="btn primary big" disabled={!canStart} onClick={() => send({ t: 'start' })}>
               开始
             </button>

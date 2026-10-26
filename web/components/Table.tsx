@@ -20,6 +20,7 @@ import {
   straightFlushSuits,
   type Arrangement,
   type Card,
+  type CardCounter,
   type CardTransfer,
   type ClientMessage,
   type LockGroup,
@@ -450,8 +451,9 @@ function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
           {TEAM_NAMES[t]} 打 <b>{rankName(view.match.levels[t])}</b>
         </div>
       ))}
+      {view.counter && <Counter counter={view.counter} level={level} />}
       <div class="spacer" />
-      <div class="room-chip">第 {view.roundNo} 局</div>
+      <div class="room-chip round-no">第 {view.roundNo} 局</div>
       <div class="room-chip">房间 {view.code}</div>
       <button class="btn small ghost" onClick={onLeave}>
         离开
@@ -515,6 +517,27 @@ function MyInfo({ seat, view, remaining }: { seat: SeatView | null; view: Player
       <span class="seat-name">{seat.name}</span>
       <SeatStatus seat={seat} view={view} mine />
       {active && remaining !== null && <Countdown seconds={remaining} />}
+    </div>
+  );
+}
+
+/** 记牌器：外面（别人手里）还剩几张大王、小王、级牌、逢人配；出完了的压暗 */
+function Counter({ counter, level }: { counter: CardCounter; level: number }) {
+  const items: [string, number, string][] = [
+    ['大王', counter.bigJoker, '大王'],
+    ['小王', counter.smallJoker, '小王'],
+    ['级牌', counter.level, `级牌（${rankName(level)}，不含红桃）`],
+    ['配', counter.wild, `逢人配（♥${rankName(level)}）`],
+  ];
+  return (
+    <div class="counter" title="记牌器：外面（别人手里）还剩几张">
+      <span class="counter-title">记牌</span>
+      {items.map(([label, n, full]) => (
+        <span key={label} class={`counter-item${n === 0 ? ' gone' : ''}`} aria-label={`外面还剩${full} ${n} 张`}>
+          {label}
+          <b>{n}</b>
+        </span>
+      ))}
     </div>
   );
 }

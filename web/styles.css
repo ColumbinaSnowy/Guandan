@@ -334,6 +334,9 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   justify-content: center;
 }
 .team-legend { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.lobby-felt { flex-direction: column; gap: 14px; }
+.watch-slots { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+.watch-slot { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .team-legend span { color: var(--team); font-weight: 600; }
 .team-legend .muted { color: var(--parchment-soft); font-weight: 400; }
 .lobby-seat {
@@ -624,6 +627,39 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   white-space: nowrap;
 }
 /* 队友的牌直接显示，不播发牌动画（不是新发的牌） */
+/* ---------- 观战 ---------- */
+.seat-panel.clickable { cursor: pointer; }
+.seat-panel.clickable:hover { border-color: var(--brass); }
+/* 一行放下；太窄时横向滑动（两端 auto 外边距居中，放不下也不会被裁掉左边） */
+.watch-bar { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.watch-bar > * { flex-shrink: 0; white-space: nowrap; }
+/* 观战的人没有出牌按钮，空的按钮区不占地方 */
+.my-bar.watching .actions { display: none; }
+.watch-bar > :first-child { margin-left: auto; }
+.watch-bar > :last-child { margin-right: auto; }
+.watch-tab { border-left: 3px solid var(--team); }
+.watch-tab.on { background: rgba(212, 173, 98, 0.18); border-color: var(--brass); border-left-color: var(--team); color: var(--brass); }
+.watch-count { margin-left: 6px; font-family: var(--font-index); color: var(--parchment-soft); }
+.watch-tab.on .watch-count { color: var(--brass); }
+.watch-panel { min-width: min(720px, 92%); }
+.all-hands-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(42, 33, 27, 0.12);
+}
+.all-hands-name { font-weight: 700; border-left: 4px solid var(--team); padding-left: 8px; display: flex; flex-direction: column; }
+.all-hands-name small { font-weight: 400; color: var(--ink-soft); }
+.history-list { margin: 0; padding: 0 0 0 28px; max-height: 60vh; overflow: auto; }
+.history-list li { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid rgba(42, 33, 27, 0.08); }
+.history-list li::marker { color: var(--ink-soft); font-size: 12px; }
+.history-name { font-weight: 700; min-width: 72px; border-left: 4px solid var(--team); padding-left: 6px; }
+.history-type { font-family: var(--font-serif); color: var(--ink-soft); min-width: 52px; }
+.history-list li.passed { color: var(--ink-soft); }
+.spectator { display: flex; align-items: center; justify-content: center; gap: 12px; }
+
 .hand.read-only .card.in-hand { cursor: default; filter: brightness(0.9) sepia(0.12); animation: none; }
 .card.in-hand {
   position: absolute;
@@ -812,6 +848,10 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 /* 轮到自己时按钮优先：隐藏状态文字（倒计时和高亮已经说明轮到你了） */
 .compact .my-bar.my-turn .status-msg { display: none; }
 .compact .my-info { padding: 2px 8px; gap: 6px; }
+/* 窄屏观战：让出地方给切换视角的按钮（轮到谁看座位上的倒计时光圈） */
+.compact .my-bar.watching .status-msg { display: none; }
+.compact .watch-bar { gap: 4px; }
+.compact .watch-count { margin-left: 4px; }
 .compact .arrange-actions { gap: 4px; }
 /* 窄屏上按钮用短名字：「一键理牌」→「理牌」，「全部解锁」→「解锁」 */
 .compact .long-label { display: none; }

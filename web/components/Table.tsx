@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   EMPTY_ARRANGEMENT,
   PLACE_NAMES,
@@ -24,6 +24,7 @@ import {
   type CardCounter,
   type CardTransfer,
   type ClientMessage,
+  type HistoryEntry,
   type LockGroup,
   type Pattern,
   type PlayerView,
@@ -70,7 +71,11 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
   const round = view.round!;
   const level = round.level;
   const mySeat = view.you.seat;
-  const base = mySeat ?? 0;
+  // 观战位上的人：可以切换以哪位玩家为主视角
+  const spectate = view.spectate;
+  const [watchSeat, setWatchSeat] = useState<Seat>(0);
+  const [panel, setPanel] = useState<'hands' | 'history' | null>(null);
+  const base = mySeat ?? (spectate ? watchSeat : 0);
   const rel = (seat: Seat) => POSITIONS[(seat - base + 4) % 4];
   const seatAt = (pos: (typeof POSITIONS)[number]) => view.seats.find((s) => rel(s.seat) === pos)!;
   const hand = view.hand;
@@ -291,7 +296,16 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
 
       <div class="felt">
         {(['top', 'left', 'right'] as const).map((pos) => (
-          <SeatPanel key={pos} pos={pos} seat={seatAt(pos)} view={view} remaining={remaining} />
+          <SeatPanel
+            key={pos}
+            pos={pos}
+            seat={seatAt(pos)}
+            view={view}
+            remaining={remaining}
+            // 观战：显示具体张数，点座位切换到这位玩家的视角
+            showCount={!!spectate}
+            onClick={spectate ? () => setWatchSeat(seatAt(pos).seat) : undefined}
+          />
         ))}
         {POSITIONS.map((pos) => (
           <PlayZone key={pos} pos={pos} seat={seatAt(pos)} level={level} size={smallH} />
@@ -299,8 +313,32 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
         {overlay && <TransferAnimation overlay={overlay} view={view} size={smallH} />}
       </div>
 
-      <div class={`my-bar${myTurn || returning || tributing ? ' my-turn' : ''}`}>
-        <MyInfo seat={mySeat === null ? null : view.seats[mySeat]} view={view} remaining={remaining} />
+      <div class={`my-bar${myTurn || returning || tributing ? ' my-turn' : ''}${spectate ? ' watching' : ''}`}>
+        {!spectate && <MyInfo seat={mySeat === null ? null : view.seats[mySeat]} view={view} remaining={remaining} />}
+        {spectate && (
+          <div class="watch-bar">
+            {view.seats.map((s) => (
+              <button
+                key={s.seat}
+                class={`btn small watch-tab team${s.seat % 2}${s.seat === base ? ' on' : ''}`}
+                onClick={() => setWatchSeat(s.seat)}
+                aria-pressed={s.seat === base}
+              >
+                {s.name}
+                <span class="watch-count">{s.place ? PLACE_NAMES[s.place - 1] : s.cardCount}</span>
+              </button>
+            ))}
+            <button class="btn small" onClick={() => setPanel('hands')}>
+              全部手牌
+            </button>
+            <button class="btn small" onClick={() => setPanel('history')}>
+              出牌记录
+            </button>
+            <button class="btn small ghost" onClick={() => send({ t: 'unwatch' })}>
+              退出观战
+            </button>
+          </div>
+        )}
         {mySeat !== null && hand.length >= 5 && (
           <StraightFlushHint
             hand={hand}
@@ -363,8 +401,36 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
       </div>
 
       <div class="hand-area">
-        {mySeat === null ? (
-          <div class="spectator">你在旁观，没有入座</div>
+        {mySeat === null && spectate ? (
+          // 观战：显示当前视角玩家的手牌（只能看）
+          <div class="partner-view">
+            <div class="partner-label">
+              正在看 {view.seats[base].name} 的手牌，
+              {spectate.hands[base].length > 0 ? `${spectate.hands[base].length} 张` : '已出完'}
+            </div>
+            <Hand
+              key={`watch-${base}`}
+              hand={spectate.hands[base]}
+              level={level}
+              arrangement={EMPTY_ARRANGEMENT}
+              selected={NO_SELECTION}
+              onSelect={() => {}}
+              readOnly
+              cardW={cardW}
+              cardH={cardH}
+              onGroupMenu={() => {}}
+              onMoveGroup={() => {}}
+            />
+          </div>
+        ) : mySeat === null ? (
+          <div class="spectator">
+            你在旁观，没有入座
+            {view.watchers.some((w) => w === null) && (
+              <button class="btn small" onClick={() => send({ t: 'watch', slot: view.watchers.findIndex((w) => w === null) })}>
+                进入观战位
+              </button>
+            )}
+          </div>
         ) : hand.length === 0 && view.partnerHand ? (
           // 自己出完了：看队友的手牌（只能看）
           <div class="partner-view">
@@ -453,7 +519,73 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
         </div>
       )}
 
+      {spectate && panel === 'hands' && (
+        <div class="modal-backdrop" onClick={() => setPanel(null)}>
+          <div class="modal watch-panel" onClick={(e) => e.stopPropagation()}>
+            <div class="modal-title">全部手牌</div>
+            {view.seats.map((s) => (
+              <div key={s.seat} class={`all-hands-row team${s.seat % 2}`}>
+                <span class="all-hands-name">
+                  {s.name}
+                  <small>{s.place ? PLACE_NAMES[s.place - 1] : `${spectate.hands[s.seat].length} 张`}</small>
+                </span>
+                {spectate.hands[s.seat].length > 0 ? (
+                  <CardRow cards={spectate.hands[s.seat]} level={level} size={Math.round(smallH * 0.85)} />
+                ) : (
+                  <span class="muted">已出完</span>
+                )}
+              </div>
+            ))}
+            <button class="btn ghost" onClick={() => setPanel(null)}>
+              关闭
+            </button>
+          </div>
+        </div>
+      )}
+
+      {spectate && panel === 'history' && (
+        <HistoryPanel history={spectate.history} view={view} level={level} size={Math.round(smallH * 0.7)} onClose={() => setPanel(null)} />
+      )}
+
       {(view.phase === 'roundOver' || view.phase === 'matchOver') && <Settlement view={view} send={send} />}
+    </div>
+  );
+}
+
+/** 观战：本局全部出牌记录，最新的在最下面 */
+function HistoryPanel(props: { history: readonly HistoryEntry[]; view: PlayerView; level: number; size: number; onClose(): void }) {
+  const { history, view, level, size, onClose } = props;
+  const listRef = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [history.length]);
+  return (
+    <div class="modal-backdrop" onClick={onClose}>
+      <div class="modal watch-panel" onClick={(e) => e.stopPropagation()}>
+        <div class="modal-title">出牌记录</div>
+        {history.length === 0 ? (
+          <div class="muted">还没有人出牌</div>
+        ) : (
+          <ol class="history-list" ref={listRef}>
+            {history.map((h, i) => (
+              <li key={i} class={`team${h.seat % 2}${h.pattern ? '' : ' passed'}`}>
+                <span class="history-name">{view.seats[h.seat].name}</span>
+                {h.pattern ? (
+                  <>
+                    <span class="history-type">{patternName(h.pattern)}</span>
+                    <CardRow cards={h.pattern.cards} level={level} size={size} />
+                  </>
+                ) : (
+                  <span class="history-type">不出</span>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+        <button class="btn ghost" onClick={onClose}>
+          关闭
+        </button>
+      </div>
     </div>
   );
 }
@@ -524,10 +656,25 @@ function isActive(view: PlayerView, seat: Seat): boolean {
   return round.waitingReturns.includes(seat);
 }
 
-function SeatPanel({ pos, seat, view, remaining }: { pos: string; seat: SeatView; view: PlayerView; remaining: number | null }) {
+interface SeatPanelProps {
+  pos: string;
+  seat: SeatView;
+  view: PlayerView;
+  remaining: number | null;
+  /** 观战：总是显示具体张数 */
+  showCount?: boolean;
+  /** 观战：点座位切换到这位玩家的视角 */
+  onClick?: () => void;
+}
+
+function SeatPanel({ pos, seat, view, remaining, showCount, onClick }: SeatPanelProps) {
   const active = isActive(view, seat.seat);
   return (
-    <div class={`seat-panel ${pos} team${seat.seat % 2}${active ? ' active' : ''}${seat.place ? ' done' : ''}`}>
+    <div
+      class={`seat-panel ${pos} team${seat.seat % 2}${active ? ' active' : ''}${seat.place ? ' done' : ''}${onClick ? ' clickable' : ''}`}
+      onClick={onClick}
+      title={onClick ? `切换到 ${seat.name} 的视角` : undefined}
+    >
       <div class="avatar">{seat.name.slice(0, 1) || '?'}</div>
       <div class="seat-info">
         <div class="seat-name">
@@ -536,7 +683,7 @@ function SeatPanel({ pos, seat, view, remaining }: { pos: string; seat: SeatView
         </div>
         {seat.kind === 'bot' && <div class="seat-sub">机器人 · {DIFFICULTY_NAMES[seat.difficulty ?? 'normal']}</div>}
       </div>
-      <SeatStatus seat={seat} view={view} />
+      <SeatStatus seat={seat} view={view} mine={showCount} />
       {active && remaining !== null && <Countdown seconds={remaining} />}
     </div>
   );

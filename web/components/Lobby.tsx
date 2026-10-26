@@ -44,6 +44,29 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
               {view.settings.cardCounter ? '开启' : '关闭'}
             </span>
           </div>
+          <div class="watch-slots">
+            {view.watchers.map((w, i) => (
+              <div key={i} class="watch-slot">
+                <span class="muted">观战位{i + 1}</span>
+                {w ? (
+                  <>
+                    <b>{w.name}</b>
+                    {me.watchSlot === i && (
+                      <button class="btn small ghost" onClick={() => send({ t: 'unwatch' })}>
+                        离开
+                      </button>
+                    )}
+                  </>
+                ) : me.seat === null ? (
+                  <button class="btn small" onClick={() => send({ t: 'watch', slot: i })}>
+                    观战
+                  </button>
+                ) : (
+                  <span class="muted">空</span>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
         {view.seats.map((s) => (
           <LobbySeat key={s.seat} seat={s} view={view} send={send} difficulty={difficulty} />

@@ -4,7 +4,7 @@ import type { PatternType } from '../patterns';
 import type { MatchState, RoundSettlement } from '../round';
 import type { CardTransfer } from '../tribute';
 import type { Difficulty } from './ai/strategy';
-import type { RoundState, SeatAction, TablePlay } from './flow';
+import type { HistoryEntry, RoundState, SeatAction, TablePlay } from './flow';
 
 /** 客户端 → 主机 */
 export type ClientMessage =
@@ -15,6 +15,8 @@ export type ClientMessage =
   | { t: 'ready'; ready: boolean }
   | { t: 'setBot'; seat: Seat; bot: boolean; difficulty?: Difficulty }
   | { t: 'tribute'; cardId: number }
+  | { t: 'watch'; slot: number }
+  | { t: 'unwatch' }
   | { t: 'start' }
   | { t: 'settings'; turnSeconds?: number; cardCounter?: boolean }
   | { t: 'play'; cardIds: number[]; choice?: { type: PatternType; rank: number } }
@@ -76,10 +78,33 @@ export interface RoundView {
   readonly deadlineIn: number | null;
 }
 
-/** 发给某个玩家的视图：只包含他自己的手牌，其他人只有张数 */
+/** 观战位上的人 */
+export interface WatcherView {
+  readonly name: string;
+  readonly connected: boolean;
+}
+
+/** 只发给观战位上的人：全场手牌和本局全部出牌记录 */
+export interface SpectateView {
+  /** 按座位排列，已排好序 */
+  readonly hands: readonly (readonly Card[])[];
+  readonly history: readonly HistoryEntry[];
+}
+
+/** 发给某个玩家的视图：只包含他自己的手牌，其他人只有张数（观战位上的人另外能看到全场） */
 export interface PlayerView {
   readonly code: string;
-  readonly you: { readonly playerId: string; readonly name: string; readonly seat: Seat | null; readonly isHost: boolean };
+  readonly you: {
+    readonly playerId: string;
+    readonly name: string;
+    readonly seat: Seat | null;
+    readonly isHost: boolean;
+    /** 你坐在第几个观战位（0、1）；没有为 null */
+    readonly watchSlot: number | null;
+  };
+  /** 两个观战位，空位为 null */
+  readonly watchers: readonly (WatcherView | null)[];
+  readonly spectate: SpectateView | null;
   readonly phase: RoomPhase;
   readonly roundNo: number;
   readonly seats: readonly SeatView[];
@@ -132,6 +157,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'tribute':
       return isInt(m.cardId) ? { t: 'tribute', cardId: m.cardId } : null;
+    case 'watch':
+      return m.slot === 0 || m.slot === 1 ? { t: 'watch', slot: m.slot } : null;
+    case 'unwatch':
+      return { t: 'unwatch' };
     case 'start':
       return { t: 'start' };
     case 'settings': {

@@ -141,6 +141,57 @@ describe('入座与开局', () => {
   });
 });
 
+describe('观战位', () => {
+  it('两个观战位：没入座的人可以坐，满了不能再坐；入座的人不能观战', () => {
+    const room = humanRoom(61);
+    room.connect('w1', '甲观');
+    room.connect('w2', '乙观');
+    room.connect('w3', '丙观');
+    expect(() => room.handle('p1', { t: 'watch', slot: 0 })).toThrow('入座');
+    room.handle('w1', { t: 'watch', slot: 0 });
+    room.handle('w2', { t: 'watch', slot: 1 });
+    expect(() => room.handle('w3', { t: 'watch', slot: 0 })).toThrow('有人');
+    expect(room.view('w3').watchers.map((w) => w?.name)).toEqual(['甲观', '乙观']);
+    // 换位、离开
+    room.handle('w2', { t: 'unwatch' });
+    room.handle('w1', { t: 'watch', slot: 1 });
+    expect(room.view('w1').you.watchSlot).toBe(1);
+    expect(room.view('w1').watchers[0]).toBeNull();
+  });
+
+  it('观战位上的人看得到全场手牌和全部出牌记录，玩家和普通旁观者看不到', () => {
+    const room = humanRoom(62);
+    room.connect('w1', '甲观');
+    room.connect('w2', '路人');
+    nextRound(room);
+    // 开局后也能进观战位
+    room.handle('w1', { t: 'watch', slot: 0 });
+    for (let i = 0; i < 10; i++) {
+      const r = room.state.round!;
+      const o = room.state.seats[r.turn] as { playerId: string };
+      room.handle(o.playerId, chooseBotMove(r, r.turn));
+    }
+    const round = room.state.round!;
+    const spectate = room.view('w1').spectate!;
+    expect(spectate.hands.map((h) => h.map((c) => c.id).sort())).toEqual(round.hands.map((h) => h.map((c) => c.id).sort()));
+    expect(spectate.history).toHaveLength(10);
+    for (const id of ['host', 'p1', 'p2', 'p3', 'w2']) expect(room.view(id).spectate).toBeNull();
+  });
+
+  it('掉线后观战位空出来；入座会离开观战位', () => {
+    const room = HostRoom.create('333333', HOST, '房主');
+    room.connect('w1', '甲观');
+    room.handle('w1', { t: 'watch', slot: 0 });
+    room.disconnect('w1');
+    expect(room.view(HOST).watchers[0]).toBeNull();
+    room.connect('w1', '甲观');
+    room.handle('w1', { t: 'watch', slot: 0 });
+    room.handle('w1', { t: 'sit', seat: 1 });
+    expect(room.view(HOST).watchers[0]).toBeNull();
+    expect(room.seatOf('w1')).toBe(1);
+  });
+});
+
 describe('出完牌后看队友的手牌', () => {
   it('出完之前看不到；出完后只有自己能看到队友的牌，对手和旁观者都看不到；本局结束后不再显示', () => {
     const room = humanRoom(51);

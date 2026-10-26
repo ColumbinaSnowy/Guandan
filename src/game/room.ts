@@ -30,6 +30,8 @@ export interface RoomData {
   hostId: string;
   players: PlayerInfo[];
   seats: Occupant[];
+  /** 两个观战位上的玩家 id；空位为 null */
+  watchers: (string | null)[];
   /** 已准备的玩家 id（机器人总是准备好的；房主在大厅里点「开始」，不需要准备） */
   ready: string[];
   phase: RoomPhase;
@@ -87,6 +89,7 @@ export class HostRoom {
         hostId,
         players: [{ id: hostId, name: cleanName(hostName), connected: true }],
         seats: [null, null, null, null],
+        watchers: [null, null],
         ready: [],
         phase: 'lobby',
         settings: { turnSeconds: options.turnSeconds ?? DEFAULT_TURN_SECONDS, cardCounter: false },
@@ -113,6 +116,8 @@ export class HostRoom {
     };
     data.logSeq ??= data.log.length;
     data.seats = data.seats.map((o) => (o?.kind === 'bot' ? { ...o, difficulty: o.difficulty ?? 'normal' } : o));
+    // 观战的人刷新后要重新点观战（观战位不为掉线的人保留）
+    data.watchers = [null, null];
     // 旧版本保存的牌局缺少后来新增的字段（进贡阶段、出牌记录），补上默认值
     if (data.round) {
       data.round = {
@@ -187,6 +192,13 @@ export class HostRoom {
     if (!p || !p.connected) return;
     p.connected = false;
     this.log(`${p.name} 掉线了`);
+    // 观战位不为掉线的人保留，空出来给别人
+    this.data.watchers = this.data.watchers.map((id) => (id === playerId ? null : id));
+  }
+
+  watchSlotOf(playerId: string): number | null {
+    const slot = this.data.watchers.indexOf(playerId);
+    return slot < 0 ? null : slot;
   }
 
   handle(playerId: string, msg: ClientMessage): void {
@@ -197,10 +209,23 @@ export class HostRoom {
       case 'hello':
       case 'ping':
         return;
+      case 'watch': {
+        if (this.seatOf(playerId) !== null) throw new GameError('已经入座了，先离座才能观战');
+        const holder = d.watchers[msg.slot];
+        if (holder && holder !== playerId) throw new GameError('这个观战位已经有人了');
+        d.watchers = d.watchers.map((id, i) => (i === msg.slot ? playerId : id === playerId ? null : id));
+        this.log(`${player.name} 进入观战`);
+        return;
+      }
+      case 'unwatch':
+        d.watchers = d.watchers.map((id) => (id === playerId ? null : id));
+        return;
       case 'sit': {
         this.requireLobby();
         if (d.seats[msg.seat]) throw new GameError('这个座位已经有人了');
         this.vacate(playerId);
+        // 入座就离开观战位
+        d.watchers = d.watchers.map((id) => (id === playerId ? null : id));
         d.seats[msg.seat] = { kind: 'human', playerId };
         this.log(`${player.name} 坐到${seatLabel(msg.seat)}`);
         return;
@@ -330,6 +355,7 @@ export class HostRoom {
     const d = this.data;
     const me = d.players.find((p) => p.id === playerId);
     const mySeat = this.seatOf(playerId);
+    const watchSlot = this.watchSlotOf(playerId);
     const round = d.round;
     const seats: SeatView[] = SEATS.map((seat) => {
       const o = d.seats[seat];
@@ -350,7 +376,16 @@ export class HostRoom {
     });
     return {
       code: d.code,
-      you: { playerId, name: me?.name ?? '', seat: mySeat, isHost: playerId === d.hostId },
+      you: { playerId, name: me?.name ?? '', seat: mySeat, isHost: playerId === d.hostId, watchSlot },
+      watchers: d.watchers.map((id) => {
+        const p = id ? d.players.find((x) => x.id === id) : undefined;
+        return p ? { name: p.name, connected: p.connected } : null;
+      }),
+      // 全场手牌和出牌记录只发给观战位上的人
+      spectate:
+        watchSlot !== null && round
+          ? { hands: round.hands.map((h) => sortHand(h, round.level)), history: round.history }
+          : null,
       phase: d.phase,
       roundNo: d.roundNo,
       seats,
@@ -443,6 +478,7 @@ export class HostRoom {
     for (const p of d.players) if (p.id === oldId) p.id = newId;
     d.seats = d.seats.map((o) => (o?.kind === 'human' && o.playerId === oldId ? { kind: 'human', playerId: newId } : o));
     d.ready = d.ready.map((id) => (id === oldId ? newId : id));
+    d.watchers = d.watchers.map((id) => (id === oldId ? newId : id));
   }
 
   private restartClock(): void {

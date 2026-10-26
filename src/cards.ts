@@ -105,6 +105,11 @@ const SUIT_SYMBOLS: Record<Suit, string> = { S: '♠', H: '♥', C: '♣', D: '�
 const SYMBOL_SUITS: Record<string, Suit> = { '♠': 'S', '♥': 'H', '♣': 'C', '♦': 'D', S: 'S', H: 'H', C: 'C', D: 'D' };
 const NAME_RANKS: Record<string, number> = { J: 11, Q: 12, K: 13, A: 14 };
 
+/** 点数名：2-10、J、Q、K、A */
+export function rankName(rank: number): string {
+  return RANK_NAMES[rank] ?? String(rank);
+}
+
 export function cardLabel(card: Card): string {
   if (card.rank === SMALL_JOKER) return '小王';
   if (card.rank === BIG_JOKER) return '大王';

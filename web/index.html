@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>掼蛋联机测试</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --bg: #f4f1ea;
+        --panel: #ffffff;
+        --text: #222;
+        --muted: #777;
+        --line: #ddd5c4;
+        --accent: #b8432f;
+        --team-a: #2d6cdf;
+        --team-b: #2f9e5b;
+        --red: #c62828;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
+      #app { max-width: 980px; margin: 0 auto; padding: 16px; }
+      h1 { font-size: 22px; margin: 0 0 12px; }
+      h2 { font-size: 16px; margin: 0 0 8px; }
+      .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .muted { color: var(--muted); }
+      .error { color: var(--red); font-weight: 600; }
+      .banner { background: #fff3cd; border: 1px solid #e0c36a; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-weight: 600; }
+      input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+      button { font: inherit; padding: 6px 12px; border: 1px solid #bbb; border-radius: 6px; background: #fafafa; cursor: pointer; }
+      button:hover:not(:disabled) { background: #eee; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      button.primary:hover:not(:disabled) { background: #9c3626; }
+      .seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+      .seat { border: 2px solid var(--line); border-radius: 8px; padding: 10px; background: var(--panel); }
+      .seat.team0 { border-left: 6px solid var(--team-a); }
+      .seat.team1 { border-left: 6px solid var(--team-b); }
+      .seat.turn { box-shadow: 0 0 0 3px #f0b429; }
+      .seat.me { background: #fffaf0; }
+      .seat .name { font-weight: 700; }
+      .tag { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 10px; background: #eee; margin-left: 4px; }
+      .tag.off { background: #fbe0e0; color: var(--red); }
+      .tag.ok { background: #dff3e4; color: #1e7a3a; }
+      .tag.turn { background: #f0b429; color: #222; }
+      .cards { display: flex; flex-wrap: wrap; gap: 4px; }
+      .card { min-width: 40px; padding: 6px 4px; text-align: center; border: 1px solid #bbb; border-radius: 6px; background: #fff; font-weight: 700; }
+      .card.red { color: var(--red); }
+      .card.wild { background: #fff4d6; }
+      .card.sel { transform: translateY(-6px); border-color: var(--accent); box-shadow: 0 3px 0 var(--accent); }
+      .small-cards .card { min-width: 32px; padding: 2px 3px; font-size: 13px; }
+      .log { max-height: 220px; overflow: auto; font-size: 13px; margin: 0; padding-left: 18px; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

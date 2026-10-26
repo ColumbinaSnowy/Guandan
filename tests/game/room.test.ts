@@ -2,30 +2,43 @@ import { describe, expect, it } from 'vitest';
 import {
   GameError,
   HostRoom,
+  cardValue,
   chooseBotMove,
   chooseBotReturn,
   createRng,
   parseClientMessage,
+  tributeCandidates,
   type PlayerView,
+  type RoomOptions,
   type Seat,
 } from '../../src';
 
 const HOST = 'host';
 
 /** 房主坐 0 号位，其余三个座位是机器人 */
-function botRoom(seed: number): HostRoom {
-  const room = HostRoom.create('123456', HOST, '房主', { rng: createRng(seed) });
+function botRoom(seed: number, options: RoomOptions = {}): HostRoom {
+  const room = HostRoom.create('123456', HOST, '房主', { rng: createRng(seed), ...options });
   room.handle(HOST, { t: 'sit', seat: 0 });
   for (const seat of [1, 2, 3] as Seat[]) room.handle(HOST, { t: 'setBot', seat, bot: true });
   return room;
 }
 
 /** 四个真人：房主 + 甲乙丙 */
-function humanRoom(seed: number): HostRoom {
-  const room = HostRoom.create('654321', HOST, '房主', { rng: createRng(seed) });
+function humanRoom(seed: number, options: RoomOptions = {}): HostRoom {
+  const room = HostRoom.create('654321', HOST, '房主', { rng: createRng(seed), ...options });
   ['甲', '乙', '丙'].forEach((name, i) => room.connect(`p${i + 1}`, name));
   ['host', 'p1', 'p2', 'p3'].forEach((id, seat) => room.handle(id, { t: 'sit', seat: seat as Seat }));
   return room;
+}
+
+const readyAll = (room: HostRoom) => {
+  for (const o of room.state.seats) if (o?.kind === 'human') room.handle(o.playerId, { t: 'ready', ready: true });
+};
+
+/** 大厅里：真人都准备后房主点开始；结算页：所有真人点「下一局」 */
+function nextRound(room: HostRoom): void {
+  readyAll(room);
+  if (room.state.phase === 'lobby') room.handle(HOST, { t: 'start' });
 }
 
 /** 真人也按机器人策略行动（通过 handle 发消息），把当前这局打完 */
@@ -35,10 +48,13 @@ function finishRound(room: HostRoom): void {
     if (room.botStep()) continue;
     const round = room.state.round!;
     const actor =
-      round.phase === 'returning' ? round.pendingReturns[0].from : round.turn;
+      round.phase === 'tributing' ? round.pendingTributes[0] : round.phase === 'returning' ? round.pendingReturns[0].from : round.turn;
     const occupant = room.state.seats[actor];
     if (occupant?.kind !== 'human') throw new Error('轮到的座位既不是机器人也不是真人');
-    if (round.phase === 'returning') {
+    if (round.phase === 'tributing') {
+      const card = tributeCandidates(round.hands[actor], round.level)[0];
+      room.handle(occupant.playerId, { t: 'tribute', cardId: card.id });
+    } else if (round.phase === 'returning') {
       const card = chooseBotReturn(round.hands[actor], round.level);
       room.handle(occupant.playerId, { t: 'return', cardId: card.id });
     } else {
@@ -47,10 +63,6 @@ function finishRound(room: HostRoom): void {
   }
   throw new Error('一局打了 5000 步还没结束');
 }
-
-const readyAll = (room: HostRoom) => {
-  for (const o of room.state.seats) if (o?.kind === 'human') room.handle(o.playerId, { t: 'ready', ready: true });
-};
 
 /** 视图里出现的所有牌的 id */
 function cardIdsIn(value: unknown, out = new Set<number>()): Set<number> {
@@ -64,19 +76,27 @@ function cardIdsIn(value: unknown, out = new Set<number>()): Set<number> {
 }
 
 describe('入座与开局', () => {
-  it('四个座位都有人且真人都准备好才开局', () => {
+  it('四个座位都有人、其他真人都准备好后，房主点开始才开局', () => {
     const room = HostRoom.create('111111', HOST, '房主', { rng: createRng(1) });
+    room.connect('p1', '甲');
     room.handle(HOST, { t: 'sit', seat: 0 });
-    room.handle(HOST, { t: 'ready', ready: true });
+    room.handle('p1', { t: 'sit', seat: 1 });
+    expect(() => room.handle(HOST, { t: 'start' })).toThrow('空座位');
+    room.handle(HOST, { t: 'setBot', seat: 2, bot: true });
+    room.handle(HOST, { t: 'setBot', seat: 3, bot: true });
+    expect(() => room.handle(HOST, { t: 'start' })).toThrow('没有准备');
+    room.handle('p1', { t: 'ready', ready: true });
+    // 准备齐了也不会自动开局
     expect(room.state.phase).toBe('lobby');
-    for (const seat of [1, 2, 3] as Seat[]) room.handle(HOST, { t: 'setBot', seat, bot: true });
+    expect(() => room.handle('p1', { t: 'start' })).toThrow('房主');
+    room.handle(HOST, { t: 'start' });
     expect(room.state.phase).toBe('playing');
     expect(room.state.roundNo).toBe(1);
   });
 
   it('发牌：每人 27 张，自己只看到自己的手牌，其他人只有张数', () => {
     const room = humanRoom(2);
-    readyAll(room);
+    nextRound(room);
     for (const id of ['host', 'p1', 'p2', 'p3']) {
       const view = room.view(id);
       expect(view.hand).toHaveLength(27);
@@ -90,24 +110,27 @@ describe('入座与开局', () => {
   it('座位校验：有人的座位不能坐，开局后不能换座', () => {
     const room = humanRoom(3);
     expect(() => room.handle('p1', { t: 'sit', seat: 0 })).toThrow('有人');
-    readyAll(room);
+    nextRound(room);
     expect(() => room.handle('p1', { t: 'stand' })).toThrow(GameError);
   });
 
-  it('只有房主能设置机器人', () => {
+  it('只有房主能设置机器人和出牌时限', () => {
     const room = HostRoom.create('222222', HOST, '房主');
     room.connect('p1', '甲');
     expect(() => room.handle('p1', { t: 'setBot', seat: 1, bot: true })).toThrow('房主');
+    expect(() => room.handle('p1', { t: 'settings', turnSeconds: 10 })).toThrow('房主');
     room.handle(HOST, { t: 'setBot', seat: 1, bot: true });
     expect(() => room.handle('p1', { t: 'sit', seat: 1 })).toThrow('有人');
     room.handle(HOST, { t: 'setBot', seat: 1, bot: false });
     room.handle('p1', { t: 'sit', seat: 1 });
+    room.handle(HOST, { t: 'settings', turnSeconds: 45 });
+    expect(room.view('p1').settings.turnSeconds).toBe(45);
   });
 
   it('没入座、不在房间、没轮到的人不能出牌', () => {
     const room = humanRoom(4);
     room.connect('watcher', '路人');
-    readyAll(room);
+    nextRound(room);
     const turn = room.state.round!.turn;
     const other = room.state.seats[((turn + 1) % 4) as Seat];
     expect(() => room.handle('watcher', { t: 'pass' })).toThrow('没有入座');
@@ -116,29 +139,80 @@ describe('入座与开局', () => {
   });
 });
 
+describe('出牌时限', () => {
+  function clock() {
+    let t = 1_000_000;
+    return { now: () => t, advance: (ms: number) => (t += ms) };
+  }
+
+  it('首家超时自动出最小的单张，跟牌超时自动不出', () => {
+    const c = clock();
+    const room = humanRoom(11, { now: c.now, turnSeconds: 30 });
+    nextRound(room);
+    const leader = room.state.round!.turn;
+    expect(room.view(HOST).round!.deadlineIn).toBe(30_000);
+    expect(room.tick()).toBe(false);
+
+    c.advance(30_000);
+    const before = room.state.round!.hands[leader].length;
+    expect(room.tick()).toBe(true);
+    const r1 = room.state.round!;
+    expect(r1.hands[leader]).toHaveLength(before - 1);
+    expect(r1.table).toMatchObject({ seat: leader, pattern: { type: 'single' } });
+    // 出的是最小的那张（不算逢人配）
+    const played = r1.table!.pattern.cards[0];
+    expect(r1.hands[leader].every((card) => cardValue(card, r1.level) >= cardValue(played, r1.level))).toBe(true);
+
+    // 下一家：重新计时，超时自动不出
+    expect(room.view(HOST).round!.deadlineIn).toBe(30_000);
+    c.advance(30_001);
+    room.tick();
+    expect(room.state.round!.actions[r1.turn]).toEqual({ kind: 'pass' });
+  });
+
+  it('机器人不受时限影响，0 表示不限时', () => {
+    const c = clock();
+    const room = botRoom(12, { now: c.now, turnSeconds: 0 });
+    nextRound(room);
+    expect(room.view(HOST).round!.deadlineIn).toBeNull();
+    c.advance(10 * 60_000);
+    expect(room.tick()).toBe(false);
+  });
+});
+
 describe('一局结束后的升级和进贡', () => {
   it('1 个真人 + 3 个机器人打完一局，按名次升级', () => {
     const room = botRoom(5);
-    room.handle(HOST, { t: 'ready', ready: true });
+    nextRound(room);
     finishRound(room);
     const { phase, lastResult, match } = room.state;
     expect(phase).toBe('roundOver');
     expect(lastResult!.state).toEqual(match);
-    expect(new Set(lastResult!.state.levels)).not.toEqual(new Set([2]));
     expect(match.levels[lastResult!.winnerTeam]).toBe(2 + lastResult!.levelUp);
     expect(match.declarer).toBe(lastResult!.winnerTeam);
+    expect(room.state.turnDeadline).toBeNull();
   });
 
   it('下一局按上局名次进贡、还贡，并打赢家的级', () => {
     const room = botRoom(6);
-    room.handle(HOST, { t: 'ready', ready: true });
+    nextRound(room);
     finishRound(room);
     const result = room.state.lastResult!;
-    room.handle(HOST, { t: 'ready', ready: true });
-
-    const round = room.state.round!;
+    nextRound(room);
     expect(room.state.roundNo).toBe(2);
-    expect(round.level).toBe(result.nextLevel);
+    expect(room.state.round!.level).toBe(result.nextLevel);
+
+    // 进贡阶段：房主自己选贡牌，机器人自动选
+    for (let i = 0; i < 4 && room.state.round!.phase === 'tributing'; i++) {
+      if (room.botStep()) continue;
+      const r = room.state.round!;
+      if (r.pendingTributes.includes(0)) {
+        expect(room.view(HOST).round!.mustTribute).toBe(true);
+        room.handle(HOST, { t: 'tribute', cardId: tributeCandidates(r.hands[0], r.level)[0].id });
+      }
+    }
+    const round = room.state.round!;
+    expect(round.phase).not.toBe('tributing');
     if (round.tribute?.antiTribute) {
       expect(round.turn).toBe(result.tribute.leader);
     } else {
@@ -153,9 +227,22 @@ describe('一局结束后的升级和进贡', () => {
     expect(room.state.phase).toBe('roundOver');
   });
 
+  it('结算后所有真人点「下一局」才开始', () => {
+    const room = humanRoom(13);
+    nextRound(room);
+    finishRound(room);
+    room.handle('p1', { t: 'ready', ready: true });
+    room.handle(HOST, { t: 'ready', ready: true });
+    expect(room.state.phase).toBe('roundOver');
+    room.handle('p2', { t: 'ready', ready: true });
+    room.handle('p3', { t: 'ready', ready: true });
+    expect(room.state.phase).toBe('playing');
+    expect(room.state.roundNo).toBe(2);
+  });
+
   it('4 个真人通过消息手动打完一局', () => {
     const room = humanRoom(7);
-    readyAll(room);
+    nextRound(room);
     finishRound(room);
     expect(room.state.phase).toBe('roundOver');
     expect(room.state.round!.finishOrder).toHaveLength(4);
@@ -164,7 +251,7 @@ describe('一局结束后的升级和进贡', () => {
   it('机器人能一直打到某一队过 A', { timeout: 60_000 }, () => {
     const room = botRoom(8);
     for (let n = 0; n < 200 && room.state.phase !== 'matchOver'; n++) {
-      room.handle(HOST, { t: 'ready', ready: true });
+      nextRound(room);
       finishRound(room);
     }
     expect(room.state.phase).toBe('matchOver');
@@ -172,7 +259,7 @@ describe('一局结束后的升级和进贡', () => {
     expect(match.winner).not.toBeNull();
     expect(match.levels[match.winner!]).toBe(14);
     // 比赛结束后全员准备开始新的一场
-    room.handle(HOST, { t: 'ready', ready: true });
+    nextRound(room);
     expect(room.state.match.levels).toEqual([2, 2]);
     expect(room.state.phase).toBe('playing');
   });
@@ -183,13 +270,16 @@ describe('随机对局中的接风', () => {
     let jiefeng = 0;
     for (let seed = 100; seed < 130; seed++) {
       const room = botRoom(seed);
-      room.handle(HOST, { t: 'ready', ready: true });
+      nextRound(room);
       for (let step = 0; step < 5000 && room.state.phase === 'playing'; step++) {
         const before = room.state.round!;
         if (!room.botStep()) {
-          const move = before.phase === 'returning'
-            ? { t: 'return' as const, cardId: chooseBotReturn(before.hands[0], before.level).id }
-            : chooseBotMove(before, 0);
+          const move =
+            before.phase === 'tributing'
+              ? { t: 'tribute' as const, cardId: tributeCandidates(before.hands[0], before.level)[0].id }
+              : before.phase === 'returning'
+                ? { t: 'return' as const, cardId: chooseBotReturn(before.hands[0], before.level).id }
+                : chooseBotMove(before, 0);
           room.handle(HOST, move);
         }
         const after = room.state.round!;
@@ -213,7 +303,7 @@ describe('随机对局中的接风', () => {
 describe('断线重连', () => {
   const midGame = () => {
     const room = humanRoom(9);
-    readyAll(room);
+    nextRound(room);
     return room;
   };
   const handIds = (v: PlayerView) => v.hand.map((c) => c.id);
@@ -257,6 +347,23 @@ describe('断线重连', () => {
   });
 });
 
+describe('兼容旧版本保存的房间', () => {
+  it('牌局缺少后来新增的字段（出牌记录、进贡阶段）也能恢复并继续打', () => {
+    const room = botRoom(21);
+    nextRound(room);
+    // 模拟旧版本存下的数据：round 里没有 history、tributePlan、pendingTributes、tributeChoices
+    const old = JSON.parse(room.serialize());
+    for (const key of ['history', 'tributePlan', 'pendingTributes', 'tributeChoices']) delete old.round[key];
+    delete old.seats[1].difficulty;
+
+    const restored = HostRoom.restore(JSON.stringify(old), { rng: createRng(22) });
+    expect(restored.state.round!.history).toEqual([]);
+    expect(restored.view(HOST).seats[1].difficulty).toBe('normal');
+    finishRound(restored);
+    expect(restored.state.phase).toBe('roundOver');
+  });
+});
+
 describe('消息校验', () => {
   it('不合法的网络消息返回 null', () => {
     expect(parseClientMessage(null)).toBeNull();
@@ -264,6 +371,7 @@ describe('消息校验', () => {
     expect(parseClientMessage({ t: 'sit', seat: 4 })).toBeNull();
     expect(parseClientMessage({ t: 'play', cardIds: ['1'] })).toBeNull();
     expect(parseClientMessage({ t: 'play', cardIds: [1], choice: { type: 'cheat', rank: 1 } })).toBeNull();
+    expect(parseClientMessage({ t: 'settings', turnSeconds: -1 })).toBeNull();
     expect(parseClientMessage({ t: 'hack' })).toBeNull();
   });
 
@@ -274,5 +382,6 @@ describe('消息校验', () => {
       choice: { type: 'pair', rank: 5 },
     });
     expect(parseClientMessage({ t: 'ready', ready: true })).toEqual({ t: 'ready', ready: true });
+    expect(parseClientMessage({ t: 'start' })).toEqual({ t: 'start' });
   });
 });

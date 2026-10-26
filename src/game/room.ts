@@ -1,10 +1,12 @@
 import { SEATS, cardLabel, deal, rankName, sortHand, type Rng, type Seat } from '../cards';
 import { DEFAULT_RULES, type RuleConfig } from '../rules';
 import { currentLevel, newMatch, settleRound, type MatchState, type RoundSettlement } from '../round';
-import { chooseBotMove, chooseBotReturn } from './bot';
+import { decideMove, decideReturn, decideTribute, type Difficulty } from './ai/strategy';
+import { botViewOf } from './ai/view';
+import { easyDecision, smallestSingle, type BotDecision } from './bot';
 import { PLACE_NAMES, describePattern } from './describe';
-import { GameError, createRound, passTurn, playCards, returnTribute, type RoundState } from './flow';
-import type { ClientMessage, PlayerView, RoomPhase, SeatView } from './protocol';
+import { GameError, createRound, passTurn, payTribute, playCards, returnTribute, type RoundState } from './flow';
+import type { ClientMessage, PlayerView, RoomPhase, RoomSettings, SeatView } from './protocol';
 
 export interface PlayerInfo {
   id: string;
@@ -12,7 +14,14 @@ export interface PlayerInfo {
   connected: boolean;
 }
 
-export type Occupant = { kind: 'human'; playerId: string } | { kind: 'bot'; name: string } | null;
+export type Occupant = { kind: 'human'; playerId: string } | { kind: 'bot'; name: string; difficulty: Difficulty } | null;
+
+/** botStep 的结果：哪个座位做了什么、为什么（开发模式下打印到控制台） */
+export interface BotStep {
+  readonly seat: Seat;
+  readonly name: string;
+  readonly reason: string;
+}
 
 /** 主机保存的全部房间状态，可以直接 JSON 序列化（房主刷新页面后据此恢复） */
 export interface RoomData {
@@ -20,23 +29,32 @@ export interface RoomData {
   hostId: string;
   players: PlayerInfo[];
   seats: Occupant[];
-  /** 已准备的玩家 id（机器人总是准备好的） */
+  /** 已准备的玩家 id（机器人总是准备好的；房主在大厅里点「开始」，不需要准备） */
   ready: string[];
   phase: RoomPhase;
+  settings: RoomSettings;
   match: MatchState;
   round: RoundState | null;
+  /** 当前这一步的截止时间（主机时钟，毫秒）；不限时或不在牌局中为 null */
+  turnDeadline: number | null;
   lastResult: RoundSettlement | null;
   roundNo: number;
   log: string[];
+  logSeq: number;
 }
 
 export interface RoomOptions {
   rules?: RuleConfig;
   rng?: Rng;
+  /** 时钟，测试里可以替换 */
+  now?: () => number;
+  /** 新建房间时的出牌时限（秒），默认 30 */
+  turnSeconds?: number;
 }
 
-type GameAction = Extract<ClientMessage, { t: 'play' | 'pass' | 'return' }>;
+type GameAction = Extract<ClientMessage, { t: 'play' | 'pass' | 'return' | 'tribute' }>;
 
+export const DEFAULT_TURN_SECONDS = 30;
 const MAX_PLAYERS = 12;
 const LOG_SIZE = 40;
 
@@ -52,11 +70,13 @@ export class HostRoom {
   private readonly data: RoomData;
   private readonly rules: RuleConfig;
   private readonly rng: Rng;
+  private readonly now: () => number;
 
   constructor(data: RoomData, options: RoomOptions = {}) {
     this.data = data;
     this.rules = options.rules ?? DEFAULT_RULES;
     this.rng = options.rng ?? Math.random;
+    this.now = options.now ?? Date.now;
   }
 
   static create(code: string, hostId: string, hostName: string, options: RoomOptions = {}): HostRoom {
@@ -68,21 +88,39 @@ export class HostRoom {
         seats: [null, null, null, null],
         ready: [],
         phase: 'lobby',
+        settings: { turnSeconds: options.turnSeconds ?? DEFAULT_TURN_SECONDS },
         match: newMatch(options.rules ?? DEFAULT_RULES),
         round: null,
+        turnDeadline: null,
         lastResult: null,
         roundNo: 0,
         log: [],
+        logSeq: 0,
       },
       options,
     );
   }
 
-  /** 房主刷新后恢复：除房主外所有人先标为掉线，等他们重连 */
+  /** 房主刷新后恢复：除房主外所有人先标为掉线，等他们重连；当前这一步重新计时 */
   static restore(json: string, options: RoomOptions = {}): HostRoom {
     const data = JSON.parse(json) as RoomData;
     data.players = data.players.map((p) => ({ ...p, connected: p.id === data.hostId }));
-    return new HostRoom(data, options);
+    data.settings ??= { turnSeconds: DEFAULT_TURN_SECONDS };
+    data.logSeq ??= data.log.length;
+    data.seats = data.seats.map((o) => (o?.kind === 'bot' ? { ...o, difficulty: o.difficulty ?? 'normal' } : o));
+    // 旧版本保存的牌局缺少后来新增的字段（进贡阶段、出牌记录），补上默认值
+    if (data.round) {
+      data.round = {
+        ...data.round,
+        tributePlan: data.round.tributePlan ?? null,
+        pendingTributes: data.round.pendingTributes ?? [],
+        tributeChoices: data.round.tributeChoices ?? [],
+        history: data.round.history ?? [],
+      };
+    }
+    const room = new HostRoom(data, options);
+    room.restartClock();
+    return room;
   }
 
   serialize(): string {
@@ -170,26 +208,40 @@ export class HostRoom {
         if (d.phase === 'playing') throw new GameError('牌局进行中');
         d.ready = d.ready.filter((id) => id !== playerId);
         if (msg.ready) d.ready.push(playerId);
-        this.maybeStart();
+        // 结算页：所有真人点了「下一局」就自动开始
+        if (d.phase !== 'lobby' && this.allHumansReady(false)) this.nextRound();
         return;
       }
       case 'setBot': {
-        if (playerId !== d.hostId) throw new GameError('只有房主能设置机器人');
+        this.requireHost(playerId, '只有房主能设置机器人');
         this.requireLobby();
         const occupant = d.seats[msg.seat];
         if (msg.bot) {
           if (occupant) throw new GameError('这个座位不是空的');
-          d.seats[msg.seat] = { kind: 'bot', name: `机器人${msg.seat + 1}` };
+          d.seats[msg.seat] = { kind: 'bot', name: `机器人${msg.seat + 1}`, difficulty: msg.difficulty ?? 'normal' };
         } else {
           if (occupant?.kind !== 'bot') throw new GameError('这个座位不是机器人');
           d.seats[msg.seat] = null;
         }
-        this.maybeStart();
+        return;
+      }
+      case 'settings':
+        this.requireHost(playerId, '只有房主能修改设置');
+        this.requireLobby();
+        d.settings = { ...d.settings, turnSeconds: msg.turnSeconds };
+        return;
+      case 'start': {
+        this.requireHost(playerId, '只有房主能开始游戏');
+        this.requireLobby();
+        if (d.seats.some((o) => o === null)) throw new GameError('还有空座位，可以把空位设为机器人');
+        if (!this.allHumansReady(true)) throw new GameError('还有玩家没有准备');
+        this.nextRound();
         return;
       }
       case 'play':
       case 'pass':
-      case 'return': {
+      case 'return':
+      case 'tribute': {
         const seat = this.seatOf(playerId);
         if (seat === null) throw new GameError('你没有入座');
         this.act(seat, msg);
@@ -198,22 +250,71 @@ export class HostRoom {
     }
   }
 
-  /** 如果现在该机器人行动，就让它走一步并返回 true（网络层用定时器反复调用，测试里可以直接循环） */
-  botStep(): boolean {
+  /**
+   * 如果现在该机器人行动，就让它走一步，返回它做了什么和理由；不该机器人行动时返回 null。
+   * 网络层用定时器反复调用，测试里可以直接循环。
+   */
+  botStep(): BotStep | null {
     const round = this.data.round;
-    if (this.data.phase !== 'playing' || !round) return false;
+    if (this.data.phase !== 'playing' || !round) return null;
+    const view = { level: round.level, rules: this.rules };
+    if (round.phase === 'tributing') {
+      const seat = round.pendingTributes.find((s) => this.isBot(s));
+      if (seat === undefined) return null;
+      const card = decideTribute(round.hands[seat], view, this.difficultyOf(seat));
+      this.act(seat, { t: 'tribute', cardId: card.id });
+      return { seat, name: this.seatName(seat), reason: `进贡 ${cardLabel(card)}` };
+    }
     if (round.phase === 'returning') {
       const pending = round.pendingReturns.find((p) => this.isBot(p.from));
+      if (!pending) return null;
+      const card = decideReturn(round.hands[pending.from], view, this.difficultyOf(pending.from));
+      this.act(pending.from, { t: 'return', cardId: card.id });
+      return { seat: pending.from, name: this.seatName(pending.from), reason: `还贡 ${cardLabel(card)}` };
+    }
+    const seat = round.turn;
+    if (round.phase !== 'playing' || !this.isBot(seat)) return null;
+    const botView = botViewOf(round, seat, this.rules);
+    let decision: BotDecision = decideMove(botView, this.difficultyOf(seat));
+    try {
+      this.act(seat, decision.move);
+    } catch (e) {
+      // 策略出错时退回简单策略，保证牌局不卡住
+      decision = { ...easyDecision(botView), reason: `策略出错（${e instanceof Error ? e.message : e}），改用简单策略` };
+      this.act(seat, decision.move);
+    }
+    return { seat, name: this.seatName(seat), reason: decision.reason };
+  }
+
+  /**
+   * 超时处理（网络层定时调用）：轮到的真人超时就自动不出；
+   * 如果他是本轮首家，自动出最小的单张；还贡超时自动还最小的牌。有动作时返回 true。
+   */
+  tick(): boolean {
+    const d = this.data;
+    const round = d.round;
+    if (d.phase !== 'playing' || !round || d.turnDeadline === null || this.now() < d.turnDeadline) return false;
+    if (round.phase === 'tributing') {
+      const seat = round.pendingTributes.find((s) => !this.isBot(s));
+      if (seat === undefined) return false;
+      this.log(`${this.seatName(seat)} 超时，自动进贡`);
+      const card = decideTribute(round.hands[seat], { level: round.level, rules: this.rules }, 'easy');
+      this.act(seat, { t: 'tribute', cardId: card.id });
+      return true;
+    }
+    if (round.phase === 'returning') {
+      const pending = round.pendingReturns.find((p) => !this.isBot(p.from));
       if (!pending) return false;
-      const card = chooseBotReturn(round.hands[pending.from], round.level, this.rules);
+      this.log(`${this.seatName(pending.from)} 超时，自动还贡`);
+      const card = decideReturn(round.hands[pending.from], { level: round.level, rules: this.rules }, 'easy');
       this.act(pending.from, { t: 'return', cardId: card.id });
       return true;
     }
-    if (round.phase === 'playing' && this.isBot(round.turn)) {
-      this.act(round.turn, chooseBotMove(round, round.turn, this.rules));
-      return true;
-    }
-    return false;
+    const seat = round.turn;
+    if (round.phase !== 'playing' || this.isBot(seat)) return false;
+    this.log(`${this.seatName(seat)} 超时`);
+    this.act(seat, round.table ? { t: 'pass' } : smallestSingle(round.hands[seat], round.level, this.rules));
+    return true;
   }
 
   view(playerId: string): PlayerView {
@@ -229,6 +330,8 @@ export class HostRoom {
         seat,
         kind: o ? o.kind : 'empty',
         name: o ? this.seatName(seat) : '',
+        isHost: o?.kind === 'human' && o.playerId === d.hostId,
+        difficulty: o?.kind === 'bot' ? o.difficulty : null,
         connected: o?.kind === 'bot' || !!human?.connected,
         ready: o?.kind === 'bot' || (o?.kind === 'human' && d.ready.includes(o.playerId)),
         cardCount: round ? round.hands[seat].length : 0,
@@ -251,12 +354,21 @@ export class HostRoom {
         finishOrder: round.finishOrder,
         tributes: round.tribute?.tributes ?? [],
         antiTribute: round.tribute?.antiTribute ?? false,
+        mustTribute: mySeat !== null && round.pendingTributes.includes(mySeat),
+        waitingTributes: round.pendingTributes,
+        tributeTo:
+          mySeat !== null && round.tributePlan?.kind === 'single' && round.tributePlan.payers[0] === mySeat
+            ? round.tributePlan.receivers[0]
+            : null,
         mustReturnTo: mySeat === null ? null : (round.pendingReturns.find((p) => p.from === mySeat)?.to ?? null),
         waitingReturns: round.pendingReturns.map((p) => p.from),
+        deadlineIn: d.phase === 'playing' && d.turnDeadline !== null ? Math.max(0, d.turnDeadline - this.now()) : null,
       },
       hand: round && mySeat !== null ? sortHand(round.hands[mySeat], round.level) : [],
       lastResult: d.lastResult,
+      settings: d.settings,
       log: d.log,
+      logSeq: d.logSeq,
     };
   }
 
@@ -273,12 +385,30 @@ export class HostRoom {
     return this.data.seats[seat]?.kind === 'bot';
   }
 
+  private difficultyOf(seat: Seat): Difficulty {
+    const o = this.data.seats[seat];
+    return o?.kind === 'bot' ? o.difficulty : 'normal';
+  }
+
   private log(line: string): void {
     this.data.log = [...this.data.log, line].slice(-LOG_SIZE);
+    this.data.logSeq++;
   }
 
   private requireLobby(): void {
-    if (this.data.phase !== 'lobby') throw new GameError('开局后不能换座位');
+    if (this.data.phase !== 'lobby') throw new GameError('开局后不能修改座位和设置');
+  }
+
+  private requireHost(playerId: string, message: string): void {
+    if (playerId !== this.data.hostId) throw new GameError(message);
+  }
+
+  /** 所有入座的真人都准备好了（大厅里房主不需要准备） */
+  private allHumansReady(exceptHost: boolean): boolean {
+    const d = this.data;
+    return d.seats.every(
+      (o) => o !== null && (o.kind === 'bot' || d.ready.includes(o.playerId) || (exceptHost && o.playerId === d.hostId)),
+    );
   }
 
   private vacate(playerId: string): void {
@@ -294,22 +424,21 @@ export class HostRoom {
     d.ready = d.ready.map((id) => (id === oldId ? newId : id));
   }
 
-  /** 四个座位都有人且所有真人都准备好了就开局（或开下一局） */
-  private maybeStart(): void {
+  private restartClock(): void {
     const d = this.data;
-    if (d.phase === 'playing') return;
-    const allReady = d.seats.every((o) => o !== null && (o.kind === 'bot' || d.ready.includes(o.playerId)));
-    if (!allReady) return;
+    d.turnDeadline =
+      d.phase === 'playing' && d.round?.phase !== 'over' && d.settings.turnSeconds > 0
+        ? this.now() + d.settings.turnSeconds * 1000
+        : null;
+  }
+
+  private nextRound(): void {
+    const d = this.data;
     if (d.phase === 'matchOver') {
       d.match = newMatch(this.rules);
       d.lastResult = null;
       this.log('新的一场比赛开始');
     }
-    this.startRound();
-  }
-
-  private startRound(): void {
-    const d = this.data;
     const prev = d.lastResult;
     const level = currentLevel(d.match);
     const leader = prev ? prev.tribute.leader : (Math.floor(this.rng() * 4) as Seat);
@@ -318,12 +447,10 @@ export class HostRoom {
     d.ready = [];
     d.roundNo++;
     this.log(`第 ${d.roundNo} 局开始，打 ${rankName(level)}`);
-    const t = d.round.tribute;
-    if (t?.antiTribute) this.log('抗贡！');
-    for (const x of t?.tributes ?? []) {
-      this.log(`${this.seatName(x.from)} 向 ${this.seatName(x.to)} 进贡 ${cardLabel(x.card)}`);
-    }
-    this.log(`${this.seatName(d.round.turn)} 先出`);
+    if (d.round.tribute?.antiTribute) this.log('抗贡成功，本局不进贡');
+    if (d.round.phase === 'tributing') this.log(`等待 ${d.round.pendingTributes.map((s) => this.seatName(s)).join('、')} 进贡`);
+    else this.log(`${this.seatName(d.round.turn)} 先出`);
+    this.restartClock();
   }
 
   private act(seat: Seat, action: GameAction): void {
@@ -339,12 +466,22 @@ export class HostRoom {
         break;
       case 'pass':
         next = passTurn(round, seat);
-        this.log(`${name}：过`);
+        this.log(`${name}：不出`);
         if (!next.table && round.table && round.table.seat !== next.turn) this.log(`${this.seatName(next.turn)} 接风`);
         break;
       case 'return':
         next = returnTribute(round, seat, action.cardId, this.rules);
         this.log(`${name} 还贡给 ${this.seatName(round.pendingReturns.find((p) => p.from === seat)!.to)}`);
+        if (next.phase === 'playing') this.log(`${this.seatName(next.turn)} 先出`);
+        break;
+      case 'tribute':
+        next = payTribute(round, seat, action.cardId, this.rules);
+        // 所有进贡方都选好后才公开贡牌
+        if (next.tribute && !round.tribute) {
+          for (const x of next.tribute.tributes) {
+            this.log(`${this.seatName(x.from)} 向 ${this.seatName(x.to)} 进贡 ${cardLabel(x.card)}`);
+          }
+        }
         break;
     }
     d.round = next;
@@ -352,6 +489,7 @@ export class HostRoom {
       this.log(`${name} 出完了，${PLACE_NAMES[next.finishOrder.length - 1]}`);
     }
     if (next.phase === 'over') this.settle(next);
+    this.restartClock();
   }
 
   private settle(round: RoundState): void {

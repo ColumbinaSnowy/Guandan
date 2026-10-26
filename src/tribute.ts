@@ -61,6 +61,18 @@ export function planTribute(finishOrder: readonly Seat[], rules: RuleConfig = DE
   }
 }
 
+/** 进贡方合计持有足够多的大王时抗贡 */
+export function isAntiTribute(
+  plan: TributePlan,
+  hands: readonly (readonly Card[])[],
+  rules: RuleConfig = DEFAULT_RULES,
+): boolean {
+  if (plan.kind === 'none') return false;
+  const needed = rules.tribute.antiTributeBigJokers;
+  const bigJokers = plan.payers.reduce<number>((n, s) => n + hands[s].filter((c) => c.rank === BIG_JOKER).length, 0);
+  return needed > 0 && bigJokers >= needed;
+}
+
 /** 可以拿来进贡的牌：除红桃级牌以外最大的牌（同样大的都列出，由进贡者挑） */
 export function tributeCandidates(hand: readonly Card[], level: number, rules: RuleConfig = DEFAULT_RULES): Card[] {
   const pool = hand.filter((c) => !isWildcard(c, level, rules));
@@ -96,9 +108,7 @@ export function resolveTribute(
   });
   if (plan.kind === 'none') return skip(false);
 
-  const bigJokers = plan.payers.reduce<number>((n, s) => n + hands[s].filter((c) => c.rank === BIG_JOKER).length, 0);
-  const needed = rules.tribute.antiTributeBigJokers;
-  if (needed > 0 && bigJokers >= needed) return skip(true);
+  if (isAntiTribute(plan, hands, rules)) return skip(true);
 
   const offers = plan.payers.map((seat) => {
     const candidates = tributeCandidates(hands[seat], level, rules);

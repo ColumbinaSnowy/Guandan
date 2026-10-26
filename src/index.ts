@@ -6,3 +6,4 @@ export * from './search';
 export * from './tribute';
 export * from './round';
 export * from './game';
+export * from './client';

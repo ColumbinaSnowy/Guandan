@@ -1,0 +1,542 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import {
+  EMPTY_ARRANGEMENT,
+  PLACE_NAMES,
+  autoArrange,
+  cardLabel,
+  lockCards,
+  moveGroup,
+  patternName,
+  playableInterpretations,
+  rankName,
+  reconcile,
+  returnCandidates,
+  suggestPlays,
+  tributeCandidates,
+  DIFFICULTY_NAMES,
+  unlockAll,
+  unlockGroup,
+  type Arrangement,
+  type ClientMessage,
+  type LockGroup,
+  type Pattern,
+  type PlayerView,
+  type Seat,
+  type SeatView,
+} from '../../src';
+import { useNow } from '../hooks';
+import { useViewport } from '../orientation';
+import { session, storageGet, storageSet } from '../storage';
+import { toast } from '../toast';
+import { CardRow, CardView } from './Card';
+import { Hand, groupTitle } from './Hand';
+import { Settlement } from './Settlement';
+
+/** 相对自己的位置：下家在右，对家在上，上家在左 */
+const POSITIONS = ['bottom', 'right', 'top', 'left'] as const;
+const TEAM_NAMES = ['队伍A', '队伍B'];
+const REPORT_AT = 10;
+const MENU_W = 170;
+const MENU_H = 130;
+
+/** 从记录里挑出值得弹提示的事件 */
+const TOAST_EVENTS = /接风|出完了|掉线|重新连接|超时|抗贡/;
+
+interface TableProps {
+  view: PlayerView;
+  receivedAt: number;
+  banner: string;
+  send(msg: ClientMessage): void;
+  onLeave(): void;
+}
+
+type Choice = { kind: 'play' | 'lock'; options: readonly Pattern[] };
+
+function describeChoice(p: Pattern, level: number): string {
+  const subs = p.substitutions.map((s) => `♥${rankName(level)}当${rankName(s.rank)}`);
+  return [patternName(p), ...subs].join(' · ');
+}
+
+export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
+  const vp = useViewport();
+  const round = view.round!;
+  const level = round.level;
+  const mySeat = view.you.seat;
+  const base = mySeat ?? 0;
+  const rel = (seat: Seat) => POSITIONS[(seat - base + 4) % 4];
+  const seatAt = (pos: (typeof POSITIONS)[number]) => view.seats.find((s) => rel(s.seat) === pos)!;
+  const hand = view.hand;
+  const playing = view.phase === 'playing';
+  const myTurn = playing && round.phase === 'playing' && round.turn === mySeat;
+  const returning = playing && round.mustReturnTo !== null;
+  const tributing = playing && round.mustTribute;
+
+  // ---- 本地状态：选中、理牌、提示、弹出菜单 ----
+  const arrKey = `guandan:arr:${view.code}:${view.roundNo}:${mySeat}`;
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [arrangement, setArrangement] = useState<Arrangement>(() => loadArrangement(arrKey));
+  const [hintIndex, setHintIndex] = useState(0);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [menu, setMenu] = useState<{ group: LockGroup; x: number; y: number } | null>(null);
+  const [tribute, setTribute] = useState<number | null>(null);
+
+  const saveArrangement = (arr: Arrangement) => {
+    setArrangement(arr);
+    storageSet(session, arrKey, JSON.stringify(arr));
+  };
+
+  // 新的一局：清空理牌和选择，播放进贡动画
+  const lastRound = useRef(view.roundNo);
+  useEffect(() => {
+    if (lastRound.current === view.roundNo) return;
+    lastRound.current = view.roundNo;
+    setArrangement(loadArrangement(arrKey));
+    setSelected(new Set());
+    setChoice(null);
+    setMenu(null);
+  }, [view.roundNo]);
+
+  // 所有进贡方都选好贡牌（或者抗贡）时播放进贡动画，每局只播一次（刷新页面、重连后不再重播）；
+  // 抗贡的文字提示来自记录
+  useEffect(() => {
+    if (!playing || (!round.antiTribute && round.tributes.length === 0)) return;
+    const shownKey = `guandan:tributeShown:${view.code}:${view.roundNo}`;
+    if (storageGet(session, shownKey)) return;
+    storageSet(session, shownKey, '1');
+    setTribute(view.roundNo);
+    const timer = window.setTimeout(() => setTribute(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [`${view.roundNo}:${round.tributes.length}:${round.antiTribute}`]);
+
+  // 手牌变化（出牌、进贡、还贡）：整理锁定组，去掉已经不在手里的选择
+  const handKey = hand.map((c) => c.id).join(',');
+  useEffect(() => {
+    const r = reconcile(arrangement, hand);
+    if (r.arrangement !== arrangement) saveArrangement(r.arrangement);
+    const ids = new Set(hand.map((c) => c.id));
+    if ([...selected].some((id) => !ids.has(id))) setSelected(new Set([...selected].filter((id) => ids.has(id))));
+  }, [handKey]);
+
+  // 桌面或轮次变化：提示从头开始
+  const tableKey = `${view.roundNo}:${round.turn}:${round.table?.pattern.cards.map((c) => c.id).join(',') ?? ''}`;
+  useEffect(() => {
+    setHintIndex(0);
+    setChoice(null);
+  }, [tableKey]);
+
+  // 新的记录 → 轻提示
+  const lastSeq = useRef(view.logSeq);
+  useEffect(() => {
+    const fresh = Math.min(view.logSeq - lastSeq.current, view.log.length);
+    lastSeq.current = view.logSeq;
+    if (fresh > 0) for (const line of view.log.slice(-fresh)) if (TOAST_EVENTS.test(line)) toast(line);
+  }, [view.logSeq]);
+
+  // ---- 倒计时 ----
+  const now = useNow(250, playing && round.deadlineIn !== null);
+  const remaining = round.deadlineIn === null ? null : Math.max(0, Math.ceil((receivedAt + round.deadlineIn - now) / 1000));
+
+  // ---- 尺寸 ----
+  const cardH = Math.round(Math.min(150, Math.max(70, vp.height * 0.22)));
+  const cardW = Math.round(cardH * 0.7);
+  const smallH = Math.round(cardH * 0.62);
+
+  // ---- 出牌判断 ----
+  const selectedCards = hand.filter((c) => selected.has(c.id));
+  const tablePattern = round.table?.pattern ?? null;
+  const playOptions = useMemo(
+    () => (myTurn && selectedCards.length > 0 ? playableInterpretations(selectedCards, tablePattern, level) : []),
+    [myTurn, selectedCards.map((c) => c.id).join(','), tableKey],
+  );
+  const returnable = useMemo(
+    () => (returning ? new Set(returnCandidates(hand, level).map((c) => c.id)) : null),
+    [returning, handKey],
+  );
+  const disabled = returnable ? new Set(hand.filter((c) => !returnable.has(c.id)).map((c) => c.id)) : undefined;
+
+  const sendPlay = (p: Pattern) => {
+    send({ t: 'play', cardIds: p.cards.map((c) => c.id), choice: { type: p.type, rank: p.rank } });
+    setSelected(new Set());
+    setChoice(null);
+  };
+
+  const onPlay = () => {
+    if (playOptions.length > 1) setChoice({ kind: 'play', options: playOptions });
+    else if (playOptions.length === 1) sendPlay(playOptions[0]);
+  };
+
+  const onPass = () => {
+    setSelected(new Set());
+    send({ t: 'pass' });
+  };
+
+  const onHint = () => {
+    const plays = suggestPlays(hand, arrangement, tablePattern, level);
+    if (plays.length === 0) {
+      toast('没有能压过的牌，只能不出');
+      return;
+    }
+    const p = plays[hintIndex % plays.length];
+    setHintIndex(hintIndex + 1);
+    setSelected(new Set(p.cards.map((c) => c.id)));
+  };
+
+  const applyLock = (result: ReturnType<typeof lockCards>) => {
+    switch (result.kind) {
+      case 'tooFew':
+        toast('至少选择 2 张牌');
+        return;
+      case 'alreadyLocked':
+        toast('已锁定的牌不能再选进新组');
+        return;
+      case 'invalid':
+        toast('理牌不符合规则', 'error');
+        return;
+      case 'choose':
+        setChoice({ kind: 'lock', options: result.options });
+        return;
+      case 'locked':
+        saveArrangement(result.arrangement);
+        setSelected(new Set());
+        setChoice(null);
+        toast(`锁定成功：${groupTitle(result.group, level)}`, 'success');
+    }
+  };
+
+  const onLock = () => applyLock(lockCards(arrangement, hand, [...selected], level));
+
+  const onAuto = () => {
+    const r = autoArrange(arrangement, hand, level);
+    if (r.added.length === 0) {
+      toast('没有找到可以锁定的炸弹、同花顺或顺子');
+      return;
+    }
+    saveArrangement(r.arrangement);
+    setSelected(new Set());
+    toast(`一键理牌：${r.added.map((g) => groupTitle(g, level)).join('、')}`, 'success');
+  };
+
+  const onChoose = (p: Pattern) => {
+    if (!choice) return;
+    if (choice.kind === 'play') sendPlay(p);
+    else applyLock(lockCards(arrangement, hand, [...selected], level, undefined, { type: p.type, rank: p.rank }));
+  };
+
+  // 进贡：玩家自己选；本地先检查一遍，最终由房主判定
+  const onTribute = () => {
+    const [id] = [...selected];
+    if (selected.size !== 1) {
+      toast('请选一张牌进贡');
+      return;
+    }
+    if (!tributeCandidates(hand, level).some((c) => c.id === id)) {
+      toast('不合规定：必须进贡除红桃级牌以外最大的牌', 'error');
+      return;
+    }
+    setSelected(new Set());
+    send({ t: 'tribute', cardId: id });
+  };
+
+  const onReturn = () => {
+    const [id] = [...selected];
+    if (selected.size !== 1 || !returnable?.has(id)) {
+      toast('请选一张可以还贡的牌');
+      return;
+    }
+    setSelected(new Set());
+    send({ t: 'return', cardId: id });
+  };
+
+  // ---- 中间的提示文字 ----
+  const nameOf = (seat: Seat) => view.seats[seat].name;
+  let center = '';
+  if (playing && round.phase === 'tributing') {
+    center = tributing
+      ? `请选一张牌进贡${round.tributeTo !== null ? `给 ${nameOf(round.tributeTo)}` : ''}（除红桃级牌外最大的牌）`
+      : `等待 ${round.waitingTributes.map(nameOf).join('、')} 进贡`;
+  } else if (playing && round.phase === 'returning') {
+    center = returning
+      ? `请选一张 10 及以下的牌还贡给 ${nameOf(round.mustReturnTo!)}`
+      : `等待 ${round.waitingReturns.map(nameOf).join('、')} 还贡`;
+  } else if (playing && round.phase === 'playing') {
+    if (myTurn) center = round.table ? '轮到你出牌' : '轮到你先出';
+    else center = round.table ? `等待 ${nameOf(round.turn)} 出牌` : `新一轮，${nameOf(round.turn)} 先出`;
+  }
+
+  return (
+    <div class="table-screen" onPointerDown={() => menu && setMenu(null)}>
+      <TopBar view={view} onLeave={onLeave} />
+      {banner && <div class="banner">{banner}</div>}
+
+      <div class="felt">
+        {(['top', 'left', 'right'] as const).map((pos) => (
+          <SeatPanel key={pos} pos={pos} seat={seatAt(pos)} view={view} remaining={remaining} />
+        ))}
+        {POSITIONS.map((pos) => (
+          <PlayZone key={pos} pos={pos} seat={seatAt(pos)} level={level} size={smallH} />
+        ))}
+        {tribute === view.roundNo && <TributeOverlay view={view} size={smallH} />}
+      </div>
+
+      <div class={`my-bar${myTurn || returning || tributing ? ' my-turn' : ''}`}>
+        <MyInfo seat={mySeat === null ? null : view.seats[mySeat]} view={view} remaining={remaining} />
+        <div class={`status-msg${myTurn || returning || tributing ? ' mine' : ''}`}>{center}</div>
+        <div class="actions">
+          {myTurn && (
+            <>
+              <button class="btn primary" disabled={playOptions.length === 0} onClick={onPlay}>
+                出牌
+              </button>
+              <button class="btn" disabled={!round.table} onClick={onPass}>
+                不出
+              </button>
+              <button class="btn" onClick={onHint}>
+                提示
+              </button>
+              <button class="btn" onClick={() => setSelected(new Set())}>
+                重选
+              </button>
+            </>
+          )}
+          {tributing && (
+            <button class="btn primary" disabled={selected.size !== 1} onClick={onTribute}>
+              进贡
+            </button>
+          )}
+          {returning && (
+            <button class="btn primary" disabled={selected.size !== 1} onClick={onReturn}>
+              还贡
+            </button>
+          )}
+        </div>
+        {mySeat !== null && hand.length > 0 && (
+          <div class="arrange-actions">
+            <button class="btn small" onClick={onLock}>
+              锁定
+            </button>
+            <button class="btn small" onClick={onAuto}>
+              一键理牌
+            </button>
+            <button class="btn small" disabled={arrangement.groups.length === 0} onClick={() => saveArrangement(unlockAll(arrangement))}>
+              全部解锁
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div class="hand-area">
+        {mySeat === null ? (
+          <div class="spectator">你在旁观，没有入座</div>
+        ) : (
+          <Hand
+            key={view.roundNo}
+            hand={hand}
+            level={level}
+            arrangement={arrangement}
+            selected={selected}
+            onSelect={(next) => {
+              setSelected(next);
+              setChoice(null);
+            }}
+            disabled={disabled}
+            single={returning || tributing}
+            cardW={cardW}
+            cardH={cardH}
+            onGroupMenu={(group, x, y) => setMenu({ group, x, y })}
+            onMoveGroup={(id, index) => saveArrangement(moveGroup(arrangement, id, index))}
+          />
+        )}
+      </div>
+
+      {choice && (
+        <div class="modal-backdrop" onClick={() => setChoice(null)}>
+          <div class="modal choice" onClick={(e) => e.stopPropagation()}>
+            <div class="modal-title">{choice.kind === 'play' ? '按哪种牌型出？' : '锁定成哪种牌型？'}</div>
+            {choice.options.map((p, i) => (
+              <button key={i} class={`btn${i === 0 ? ' primary' : ''}`} onClick={() => onChoose(p)}>
+                {describeChoice(p, level)}
+                {i === 0 ? '（最大）' : ''}
+              </button>
+            ))}
+            <button class="btn ghost" onClick={() => setChoice(null)}>
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      {menu && (
+        <div
+          class="context-menu"
+          // 菜单出现在按住的位置上方，靠近边缘时收回到屏幕内
+          style={{
+            left: `${Math.max(8, Math.min(vp.width - MENU_W - 8, menu.x - MENU_W / 2))}px`,
+            top: `${Math.max(8, menu.y - MENU_H - 12)}px`,
+            width: `${MENU_W}px`,
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div class="menu-title">{groupTitle(menu.group, level)}</div>
+          <button
+            onClick={() => {
+              saveArrangement(unlockGroup(arrangement, menu.group.id));
+              setMenu(null);
+            }}
+          >
+            解锁
+          </button>
+          <button
+            onClick={() => {
+              setSelected(new Set(menu.group.cardIds));
+              setMenu(null);
+            }}
+          >
+            选中这组
+          </button>
+        </div>
+      )}
+
+      {(view.phase === 'roundOver' || view.phase === 'matchOver') && <Settlement view={view} send={send} />}
+    </div>
+  );
+}
+
+function loadArrangement(key: string): Arrangement {
+  try {
+    const raw = storageGet(session, key);
+    return raw ? (JSON.parse(raw) as Arrangement) : EMPTY_ARRANGEMENT;
+  } catch {
+    return EMPTY_ARRANGEMENT;
+  }
+}
+
+function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
+  const level = view.round?.level ?? view.match.levels[0];
+  const declarer = view.match.declarer;
+  return (
+    <div class="topbar">
+      <div class="level-chip">
+        级牌 <b>{rankName(level)}</b>
+        <span class="wild-hint">♥{rankName(level)} 逢人配</span>
+      </div>
+      {[0, 1].map((t) => (
+        <div key={t} class={`team-chip team${t}${declarer === t ? ' declarer' : ''}`}>
+          {TEAM_NAMES[t]} 打 <b>{rankName(view.match.levels[t])}</b>
+        </div>
+      ))}
+      <div class="spacer" />
+      <div class="room-chip">
+        第 {view.roundNo} 局 · 房间 {view.code}
+      </div>
+      <button class="btn small ghost" onClick={onLeave}>
+        离开
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 座位下方的状态文字。按掼蛋的习惯，别人剩 10 张及以下才报牌（显示具体张数），
+ * 10 张以上不显示；自己的张数总是显示。
+ */
+function seatStatus(seat: SeatView, view: PlayerView, mine = false): { text: string; alert: boolean } {
+  if (seat.place) return { text: `已出完 · ${PLACE_NAMES[seat.place - 1]}`, alert: false };
+  if (!view.round) return { text: '', alert: false };
+  const reported = seat.cardCount > 0 && seat.cardCount <= REPORT_AT;
+  if (mine) return { text: `剩 ${seat.cardCount} 张`, alert: reported };
+  return reported ? { text: `报牌：剩 ${seat.cardCount} 张`, alert: true } : { text: '', alert: false };
+}
+
+function Countdown({ seconds }: { seconds: number }) {
+  return <span class={`countdown${seconds <= 5 ? ' urgent' : ''}`}>{seconds}</span>;
+}
+
+/** 现在轮到这个座位行动吗（出牌、进贡或还贡） */
+function isActive(view: PlayerView, seat: Seat): boolean {
+  const round = view.round!;
+  if (view.phase !== 'playing') return false;
+  if (round.phase === 'playing') return round.turn === seat;
+  if (round.phase === 'tributing') return round.waitingTributes.includes(seat);
+  return round.waitingReturns.includes(seat);
+}
+
+function SeatPanel({ pos, seat, view, remaining }: { pos: string; seat: SeatView; view: PlayerView; remaining: number | null }) {
+  const active = isActive(view, seat.seat);
+  const status = seatStatus(seat, view);
+  return (
+    <div class={`seat-panel ${pos} team${seat.seat % 2}${active ? ' active' : ''}${seat.place ? ' done' : ''}`}>
+      <div class="avatar">{seat.name.slice(0, 1) || '?'}</div>
+      <div class="seat-info">
+        <div class="seat-name">
+          <span class="name-text">{seat.name}</span>
+          {seat.kind === 'bot' && <span class="tag">机器人·{DIFFICULTY_NAMES[seat.difficulty ?? 'normal']}</span>}
+          {seat.kind === 'human' && !seat.connected && <span class="tag off">掉线</span>}
+        </div>
+        {status.text && <div class={`seat-count${status.alert ? ' alert' : ''}`}>{status.text}</div>}
+      </div>
+      {active && remaining !== null && <Countdown seconds={remaining} />}
+    </div>
+  );
+}
+
+function MyInfo({ seat, view, remaining }: { seat: SeatView | null; view: PlayerView; remaining: number | null }) {
+  if (!seat) return <div class="my-info" />;
+  const active = isActive(view, seat.seat);
+  const status = seatStatus(seat, view, true);
+  return (
+    <div class={`my-info team${seat.seat % 2}${active ? ' active' : ''}`}>
+      <span class="seat-name">{seat.name}（你）</span>
+      <span class={`seat-count${status.alert ? ' alert' : ''}`}>{status.text}</span>
+      {active && remaining !== null && <Countdown seconds={remaining} />}
+    </div>
+  );
+}
+
+/** 每个人出的牌显示在自己座位前方，新一轮开始时清空 */
+function PlayZone({ pos, seat, level, size }: { pos: string; seat: SeatView; level: number; size: number }) {
+  const action = seat.action;
+  if (!action) return null;
+  return (
+    <div class={`play-zone ${pos}`}>
+      {action.kind === 'pass' ? (
+        <div class="pass-mark">不出</div>
+      ) : (
+        <div class="played" key={action.pattern.cards.map((c) => c.id).join(',')}>
+          <CardRow cards={action.pattern.cards} level={level} size={size} />
+          <div class="played-name">{patternName(action.pattern)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 进贡动画：贡牌从进贡者飞向收贡者，并写明谁贡给谁、贡了什么 */
+function TributeOverlay({ view, size }: { view: PlayerView; size: number }) {
+  const round = view.round!;
+  const name = (seat: Seat) => view.seats[seat].name;
+  return (
+    <div class="tribute-overlay">
+      {round.antiTribute ? (
+        <div class="tribute-title">抗贡成功，本局不进贡</div>
+      ) : (
+        <>
+          <div class="tribute-title">进贡</div>
+          {round.tributes.map((t, i) => (
+            <div key={i} class="tribute-row">
+              <span class="tribute-name">{name(t.from)}</span>
+              <div class="tribute-track" style={{ height: `${size}px`, '--cw': `${Math.round(size * 0.7)}px`, '--ch': `${size}px` }}>
+                <div class="tribute-card" style={{ animationDelay: `${i * 400}ms` }}>
+                  <CardView card={t.card} level={round.level} />
+                </div>
+              </div>
+              <span class="tribute-name">{name(t.to)}</span>
+              <div class="tribute-text">
+                {name(t.from)} 贡给 {name(t.to)}：{cardLabel(t.card)}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}

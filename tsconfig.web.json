@@ -2,7 +2,9 @@
   // 测试页面和联机层：运行在浏览器里，需要 DOM。规则引擎和主机逻辑（src）仍由 tsconfig.json 单独保证不依赖 DOM / Node。
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "lib": ["ES2020", "DOM", "DOM.Iterable"]
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact"
   },
   "include": ["web"]
 }

@@ -24,6 +24,7 @@ function localSignaling(): Plugin {
 
 export default defineConfig({
   root: 'web',
+  esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
   // host: true 让局域网里的其他设备也能打开页面
   server: { host: true, port: 5173 },
   plugins: [localSignaling()],

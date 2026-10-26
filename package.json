@@ -10,6 +10,8 @@
     "build": "vite build",
     "test": "vitest run",
     "test:watch": "vitest",
+    "simulate": "vite-node -c vitest.config.ts scripts/simulate.ts",
+    "diagnose": "vite-node -c vitest.config.ts scripts/diagnose.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json"
   },
   "devDependencies": {
@@ -19,6 +21,7 @@
     "vitest": "^2.1.8"
   },
   "dependencies": {
-    "peerjs": "^1.5.4"
+    "peerjs": "^1.5.4",
+    "preact": "^10.24.3"
   }
 }

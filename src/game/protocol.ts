@@ -2,6 +2,7 @@ import type { Card, Seat } from '../cards';
 import type { PatternType } from '../patterns';
 import type { MatchState, RoundSettlement } from '../round';
 import type { CardTransfer } from '../tribute';
+import type { Difficulty } from './ai/strategy';
 import type { RoundState, SeatAction, TablePlay } from './flow';
 
 /** 客户端 → 主机 */
@@ -11,7 +12,10 @@ export type ClientMessage =
   | { t: 'sit'; seat: Seat }
   | { t: 'stand' }
   | { t: 'ready'; ready: boolean }
-  | { t: 'setBot'; seat: Seat; bot: boolean }
+  | { t: 'setBot'; seat: Seat; bot: boolean; difficulty?: Difficulty }
+  | { t: 'tribute'; cardId: number }
+  | { t: 'start' }
+  | { t: 'settings'; turnSeconds: number }
   | { t: 'play'; cardIds: number[]; choice?: { type: PatternType; rank: number } }
   | { t: 'pass' }
   | { t: 'return'; cardId: number };
@@ -25,10 +29,18 @@ export type HostMessage =
 
 export type RoomPhase = 'lobby' | 'playing' | 'roundOver' | 'matchOver';
 
+export interface RoomSettings {
+  /** 每次出牌的时限（秒），0 表示不限时 */
+  readonly turnSeconds: number;
+}
+
 export interface SeatView {
   readonly seat: Seat;
   readonly kind: 'empty' | 'human' | 'bot';
   readonly name: string;
+  readonly isHost: boolean;
+  /** 机器人的难度；不是机器人为 null */
+  readonly difficulty: Difficulty | null;
   readonly connected: boolean;
   readonly ready: boolean;
   readonly cardCount: number;
@@ -45,10 +57,18 @@ export interface RoundView {
   readonly finishOrder: readonly Seat[];
   readonly tributes: readonly CardTransfer[];
   readonly antiTribute: boolean;
+  /** 你需要进贡（还没选好贡牌） */
+  readonly mustTribute: boolean;
+  /** 还有哪些座位没选好贡牌 */
+  readonly waitingTributes: readonly Seat[];
+  /** 你要向谁进贡（进贡阶段才有） */
+  readonly tributeTo: Seat | null;
   /** 你需要还贡给谁；不需要为 null */
   readonly mustReturnTo: Seat | null;
   /** 还有哪些座位没还贡 */
   readonly waitingReturns: readonly Seat[];
+  /** 当前这一步还剩多少毫秒（按主机生成视图时计算；不限时为 null） */
+  readonly deadlineIn: number | null;
 }
 
 /** 发给某个玩家的视图：只包含他自己的手牌，其他人只有张数 */
@@ -62,12 +82,17 @@ export interface PlayerView {
   readonly round: RoundView | null;
   readonly hand: readonly Card[];
   readonly lastResult: RoundSettlement | null;
+  readonly settings: RoomSettings;
   readonly log: readonly string[];
+  /** 记录总条数（log 只保留最近几十条），客户端据此找出新增的记录 */
+  readonly logSeq: number;
 }
 
 const PATTERN_TYPES: readonly PatternType[] = [
   'single', 'pair', 'triple', 'fullHouse', 'straight', 'tube', 'plate', 'bomb', 'straightFlush', 'jokerBomb',
 ];
+
+const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard'];
 
 const isSeat = (v: unknown): v is Seat => v === 0 || v === 1 || v === 2 || v === 3;
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
@@ -89,8 +114,21 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { t: 'stand' };
     case 'ready':
       return typeof m.ready === 'boolean' ? { t: 'ready', ready: m.ready } : null;
-    case 'setBot':
-      return isSeat(m.seat) && typeof m.bot === 'boolean' ? { t: 'setBot', seat: m.seat, bot: m.bot } : null;
+    case 'setBot': {
+      if (!isSeat(m.seat) || typeof m.bot !== 'boolean') return null;
+      if (m.difficulty === undefined) return { t: 'setBot', seat: m.seat, bot: m.bot };
+      return DIFFICULTIES.includes(m.difficulty as Difficulty)
+        ? { t: 'setBot', seat: m.seat, bot: m.bot, difficulty: m.difficulty as Difficulty }
+        : null;
+    }
+    case 'tribute':
+      return isInt(m.cardId) ? { t: 'tribute', cardId: m.cardId } : null;
+    case 'start':
+      return { t: 'start' };
+    case 'settings':
+      return isInt(m.turnSeconds) && m.turnSeconds >= 0 && m.turnSeconds <= 300
+        ? { t: 'settings', turnSeconds: m.turnSeconds }
+        : null;
     case 'play': {
       if (!Array.isArray(m.cardIds) || m.cardIds.length > 27 || !m.cardIds.every(isInt)) return null;
       if (m.choice === undefined) return { t: 'play', cardIds: m.cardIds };

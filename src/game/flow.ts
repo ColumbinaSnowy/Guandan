@@ -4,8 +4,10 @@ import type { Pattern, PatternType } from '../patterns';
 import { DEFAULT_RULES, type RuleConfig } from '../rules';
 import {
   applyReturn,
+  isAntiTribute,
   resolveTribute,
   transferCards,
+  tributeCandidates,
   type PendingReturn,
   type TributePlan,
   type TributeResolution,
@@ -27,6 +29,13 @@ export interface TablePlay {
   readonly pattern: Pattern;
 }
 
+/** 本局公开的出牌记录：出牌时 pattern 为出的牌；过牌时 pattern 为 null，against 为当时桌上的牌 */
+export interface HistoryEntry {
+  readonly seat: Seat;
+  readonly pattern: Pattern | null;
+  readonly against: TablePlay | null;
+}
+
 export interface PatternChoice {
   readonly type: PatternType;
   readonly rank: number;
@@ -35,8 +44,8 @@ export interface PatternChoice {
 export interface RoundState {
   readonly level: number;
   readonly hands: readonly (readonly Card[])[];
-  /** returning：等待还贡；playing：出牌中；over：本局结束 */
-  readonly phase: 'returning' | 'playing' | 'over';
+  /** tributing：等待进贡方选牌；returning：等待还贡；playing：出牌中；over：本局结束 */
+  readonly phase: 'tributing' | 'returning' | 'playing' | 'over';
   readonly turn: Seat;
   /** 本轮目前最大的一手牌；null 表示轮到 turn 自由出牌 */
   readonly table: TablePlay | null;
@@ -45,8 +54,16 @@ export interface RoundState {
   readonly actions: readonly SeatAction[];
   /** 出完牌的名次；本局结束时补全为 4 个座位 */
   readonly finishOrder: readonly Seat[];
+  /** 本局的进贡关系（进贡阶段用） */
+  readonly tributePlan: TributePlan | null;
+  /** 还没选好贡牌的座位 */
+  readonly pendingTributes: readonly Seat[];
+  /** 已经选好的贡牌（全部选好之前不公开） */
+  readonly tributeChoices: readonly { readonly seat: Seat; readonly cardId: number }[];
+  /** 进贡结果（全部选好后才有；抗贡时开局就有） */
   readonly tribute: TributeResolution | null;
   readonly pendingReturns: readonly PendingReturn[];
+  readonly history: readonly HistoryEntry[];
 }
 
 export interface RoundSetup {
@@ -61,29 +78,57 @@ export interface RoundSetup {
 
 const NO_ACTIONS: readonly SeatAction[] = [null, null, null, null];
 
-/** 新一局：发好的牌 + 进贡（自动贡最大的牌），之后等收贡的人还贡 */
+/** 新一局：发好牌后，有进贡就先进入进贡阶段（抗贡则直接开始） */
 export function createRound({ level, hands, leader, tribute, rules = DEFAULT_RULES }: RoundSetup): RoundState {
   if (hands.length !== 4) throw new Error('需要 4 手牌');
-  let current: readonly (readonly Card[])[] = hands;
-  let resolution: TributeResolution | null = null;
-  let first = leader;
-  if (tribute && tribute.kind !== 'none') {
-    resolution = resolveTribute(tribute, hands, level, rules);
-    current = transferCards(hands, resolution.tributes);
-    first = resolution.firstPlayer;
-  }
-  const pendingReturns = resolution?.returns ?? [];
-  return {
+  const base: RoundState = {
     level,
-    hands: current,
-    phase: pendingReturns.length > 0 ? 'returning' : 'playing',
-    turn: first,
+    hands,
+    phase: 'playing',
+    turn: leader,
     table: null,
     passes: [],
     actions: NO_ACTIONS,
     finishOrder: [],
+    tributePlan: null,
+    pendingTributes: [],
+    tributeChoices: [],
+    tribute: null,
+    pendingReturns: [],
+    history: [],
+  };
+  if (!tribute || tribute.kind === 'none') return base;
+  if (isAntiTribute(tribute, hands, rules)) {
+    return { ...base, turn: tribute.leader, tribute: { antiTribute: true, tributes: [], returns: [], firstPlayer: tribute.leader } };
+  }
+  return { ...base, phase: 'tributing', turn: tribute.leader, tributePlan: tribute, pendingTributes: [...tribute.payers] };
+}
+
+/** 进贡：玩家自己选一张牌，必须是除红桃级牌以外最大的牌；所有进贡方选好后一起交换 */
+export function payTribute(state: RoundState, seat: Seat, cardId: number, rules: RuleConfig = DEFAULT_RULES): RoundState {
+  if (state.phase !== 'tributing' || !state.tributePlan) throw new GameError('现在不需要进贡');
+  if (!state.pendingTributes.includes(seat)) throw new GameError('你不需要进贡');
+  const hand = state.hands[seat];
+  if (!hand.some((c) => c.id === cardId)) throw new GameError('手里没有这张牌');
+  if (!tributeCandidates(hand, state.level, rules).some((c) => c.id === cardId)) {
+    throw new GameError('不合规定：必须进贡除红桃级牌以外最大的牌');
+  }
+  const tributeChoices = [...state.tributeChoices, { seat, cardId }];
+  const pendingTributes = state.pendingTributes.filter((s) => s !== seat);
+  if (pendingTributes.length > 0) return { ...state, tributeChoices, pendingTributes };
+
+  const chosen: Partial<Record<Seat, Card>> = {};
+  for (const c of tributeChoices) chosen[c.seat] = state.hands[c.seat].find((x) => x.id === c.cardId);
+  const resolution = resolveTribute(state.tributePlan, state.hands, state.level, rules, chosen);
+  return {
+    ...state,
+    hands: transferCards(state.hands, resolution.tributes),
     tribute: resolution,
-    pendingReturns,
+    tributeChoices: [],
+    pendingTributes: [],
+    pendingReturns: resolution.returns,
+    phase: resolution.returns.length > 0 ? 'returning' : 'playing',
+    turn: resolution.firstPlayer,
   };
 }
 
@@ -104,6 +149,7 @@ export function returnTribute(state: RoundState, seat: Seat, cardId: number, rul
 }
 
 function assertTurn(state: RoundState, seat: Seat): void {
+  if (state.phase === 'tributing') throw new GameError('还在等待进贡');
   if (state.phase === 'returning') throw new GameError('还在等待还贡');
   if (state.phase !== 'playing') throw new GameError('本局已经结束');
   if (state.turn !== seat) throw new GameError('还没轮到你');
@@ -152,11 +198,11 @@ export function playCards(
   if (!pattern) throw new GameError('选择的牌型不成立或压不过桌上的牌');
 
   const hands = state.hands.map((h, s) => (s === seat ? h.filter((c) => !cardIds.includes(c.id)) : h));
-  // 新一轮的首家出牌时清掉上一轮的桌面
-  const actions = state.table ? [...state.actions] : [...NO_ACTIONS];
+  const actions = [...state.actions];
   actions[seat] = { kind: 'play', pattern };
+  const history = [...state.history, { seat, pattern, against: null }];
 
-  let next: RoundState = { ...state, hands, table: { seat, pattern }, passes: [], actions };
+  let next: RoundState = { ...state, hands, table: { seat, pattern }, passes: [], actions, history };
   if (hands[seat].length === 0) next = finish(next, seat);
   return next.phase === 'over' ? next : { ...next, turn: nextActive(next, seat) };
 }
@@ -171,12 +217,14 @@ export function passTurn(state: RoundState, seat: Seat): RoundState {
   const passes = [...state.passes, seat];
   const actions = [...state.actions];
   actions[seat] = { kind: 'pass' };
+  const history = [...state.history, { seat, pattern: null, against: state.table }];
 
   const owner = state.table.seat;
   const waiting = SEATS.filter((s) => s !== owner && state.hands[s].length > 0 && !passes.includes(s));
   if (waiting.length === 0) {
+    // 新一轮开始：清空桌面
     const leader = state.hands[owner].length > 0 ? owner : partnerOf(owner);
-    return { ...state, table: null, passes: [], actions, turn: leader };
+    return { ...state, table: null, passes: [], actions: NO_ACTIONS, turn: leader, history };
   }
-  return { ...state, passes, actions, turn: nextActive(state, seat) };
+  return { ...state, passes, actions, history, turn: nextActive(state, seat) };
 }

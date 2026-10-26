@@ -1,0 +1,246 @@
+/**
+ * 普通 / 困难难度的机器人：先把手牌规划成最少的手数，再按局势决定出什么、什么时候过、什么时候炸。
+ * 困难难度在普通的基础上记牌：推算别人还可能有什么大牌和炸弹。
+ */
+import { LEVEL_VALUE, cardValue, partnerOf, teamOf, type Card, type Seat } from '../../cards';
+import { isBomb, type Pattern } from '../../patterns';
+import { findBeatingPlays } from '../../search';
+import { returnCandidates, tributeCandidates } from '../../tribute';
+import { PASS, comparePlayCost, easyDecision, nextActiveSeat, toMove, type BotDecision } from '../bot';
+import { buildMemory, couldBeBeaten, couldBeOverBombed, likelyCannotBeat, type Memory } from './memory';
+import { planHand, structureCount, structureScore, type HandPlan } from './plan';
+import type { BotView } from './view';
+
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
+export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: '简单', normal: '普通', hard: '困难' };
+
+/** 对手剩这么多张或更少时视为「快出完了」，可以用炸弹、拆牌去拦 */
+export const URGENT_AT = 6;
+/** 队友剩这么多张或更少时，先出小牌帮他走 */
+export const HELP_PARTNER_AT = 5;
+/** 牌桌上出过的牌少于这个数时算「局面早期」 */
+const EARLY_PLAYED = 30;
+
+const topValue = (p: Pattern, level: number) => Math.max(...p.cards.map((c) => cardValue(c, level)));
+const isBig = (c: Card, level: number) => cardValue(c, level) >= LEVEL_VALUE;
+
+interface Option {
+  readonly p: Pattern;
+  readonly rest: readonly Card[];
+  readonly plan: HandPlan;
+  /** 出了这手之后，炸弹/同花顺/顺子被拆散了 */
+  readonly breaks: boolean;
+}
+
+class Thinker {
+  private readonly partner: Seat;
+  private readonly opponents: Seat[];
+  private readonly minOpp: number;
+  private readonly plan: HandPlan;
+  private readonly memory: Memory;
+
+  constructor(
+    private readonly view: BotView,
+    private readonly hard: boolean,
+  ) {
+    const { seat, counts } = view;
+    this.partner = partnerOf(seat);
+    this.opponents = ([1, 3] as const).map((d) => ((seat + d) % 4) as Seat).filter((s) => counts[s] > 0);
+    this.minOpp = Math.min(Infinity, ...this.opponents.map((s) => counts[s]));
+    this.plan = planHand(view.hand, view.level, view.rules);
+    this.memory = buildMemory(view);
+  }
+
+  decide(): BotDecision {
+    return this.view.table ? this.follow() : this.lead();
+  }
+
+  // ---------- 工具 ----------
+
+  private get urgent(): boolean {
+    return this.minOpp <= URGENT_AT;
+  }
+
+  private get early(): boolean {
+    const played = this.view.history.reduce((n, h) => n + (h.pattern?.cards.length ?? 0), 0);
+    return played < EARLY_PLAYED;
+  }
+
+  private option(p: Pattern): Option {
+    const ids = new Set(p.cards.map((c) => c.id));
+    const rest = this.view.hand.filter((c) => !ids.has(c.id));
+    const plan = planHand(rest, this.view.level, this.view.rules);
+    const kept = structureCount(this.plan) - (isBomb(p) || p.type === 'straight' ? 1 : 0);
+    return { p, rest, plan, breaks: structureCount(plan) < kept };
+  }
+
+  private cheapest(options: readonly Option[]): Option {
+    const { level, rules } = this.view;
+    return [...options].sort((a, b) => a.plan.hands - b.plan.hands || comparePlayCost(a.p, b.p, level, rules))[0];
+  }
+
+  /** 这手牌别人大概率不能用同类型的牌压住（困难：按记牌推算；普通：只认最大的几种） */
+  private unbeatable(p: Pattern): boolean {
+    const { level, rules } = this.view;
+    if (this.hard) return !couldBeBeaten(this.memory, p, level, rules.straightFlushAboveBombSize);
+    if (p.type === 'jokerBomb') return true;
+    if (p.type === 'single' || p.type === 'pair') return topValue(p, level) >= 17;
+    return false;
+  }
+
+  private play(p: Pattern, reason: string): BotDecision {
+    return { move: toMove(p), reason };
+  }
+
+  // ---------- 跟牌 ----------
+
+  private follow(): BotDecision {
+    const { hand, table, level, rules, seat } = this.view;
+    const plays = findBeatingPlays(hand, table!.pattern, level, rules);
+    if (plays.length === 0) return { move: PASS, reason: '压不过，过牌' };
+
+    const finishing = plays.find((p) => p.cards.length === hand.length);
+    if (finishing) return this.play(finishing, '这一手出完就走');
+
+    const options = plays.map((p) => this.option(p));
+    if (teamOf(table!.seat) === teamOf(seat)) return this.followPartner(options);
+
+    const nonBombs = options.filter((o) => !isBomb(o.p));
+    let candidates = nonBombs;
+    let why = '';
+    if (!this.urgent) {
+      const keep = candidates.filter((o) => !o.breaks);
+      if (candidates.length > 0 && keep.length === 0) why = '只有拆散炸弹、同花顺或顺子才能压，过牌';
+      candidates = keep;
+      // 对手的牌很小：不为了压它用掉王和级牌
+      if (topValue(table!.pattern, level) <= 10) {
+        const small = candidates.filter((o) => !o.p.cards.some((c) => isBig(c, level)));
+        if (candidates.length > 0 && small.length === 0) why = '对手的牌很小，不用王和级牌去压，保留大牌';
+        candidates = small;
+      }
+      // 压了不能让手牌变得更散（多出一手），否则不值得
+      const fine = candidates.filter((o) => o.plan.hands <= this.plan.hands);
+      if (candidates.length > 0 && fine.length === 0) why = '压了会把手牌拆散（多出一手），过牌';
+      candidates = fine;
+    }
+    if (candidates.length > 0) {
+      const best = this.cheapest(candidates);
+      return this.play(best.p, this.urgent ? `对手只剩 ${this.minOpp} 张，必须压` : '用最合适的牌压过');
+    }
+
+    const bombs = options.filter((o) => isBomb(o.p));
+    const bomb = this.chooseBomb(bombs);
+    if (bomb) return bomb;
+    if (why) return { move: PASS, reason: why };
+    return { move: PASS, reason: bombs.length > 0 && this.early ? '局面还早，对手出的是普通牌，不炸' : '不值得用炸弹，过牌' };
+  }
+
+  /** 队友的牌目前最大：一般不压 */
+  private followPartner(options: readonly Option[]): BotDecision {
+    const runOut = options.filter((o) => !isBomb(o.p) && o.plan.hands <= 1);
+    if (runOut.length > 0) return this.play(this.cheapest(runOut).p, '压过队友后剩下的牌能一手出完');
+    const next = nextActiveSeat(this.view.counts, this.view.seat);
+    if (teamOf(next) !== teamOf(this.view.seat) && this.view.counts[next] <= 2) {
+      const blocks = options.filter((o) => !isBomb(o.p)).sort((a, b) => b.p.rank - a.p.rank);
+      if (blocks.length > 0) return this.play(blocks[0].p, `下家只剩 ${this.view.counts[next]} 张，顶住不让他接`);
+    }
+    return { move: PASS, reason: '队友最大，过牌' };
+  }
+
+  /**
+   * 要不要用炸弹：对手快出完、或者炸了之后自己能很快出完。
+   * 用最小的够用的炸弹，但不拆更大的炸弹（例如有五个 3 时不拿其中四个当炸弹，留下一张单 3）。
+   */
+  private chooseBomb(bombs: readonly Option[]): BotDecision | null {
+    if (bombs.length === 0) return null;
+    const { level, rules } = this.view;
+    const smallest = [...bombs].sort((a, b) => a.plan.hands - b.plan.hands || comparePlayCost(a.p, b.p, level, rules))[0];
+    // 只在对手快出完、或者炸了自己能很快出完时才炸；局面早期这两条一般都不满足，自然不会炸
+    const finishSoon = smallest.plan.hands <= 2;
+    if (!this.urgent && !finishSoon) return null;
+    if (this.hard && !this.urgent && smallest.plan.hands > 1 && couldBeOverBombed(this.memory, smallest.p, level, rules.straightFlushAboveBombSize)) {
+      return { move: PASS, reason: '推算对手可能有更大的炸弹会反压，先不炸' };
+    }
+    return this.play(
+      smallest.p,
+      this.urgent ? `对手只剩 ${this.minOpp} 张，用最小的炸弹抢回主动权` : `炸了之后只剩 ${smallest.plan.hands} 手，可以炸`,
+    );
+  }
+
+  // ---------- 先出 ----------
+
+  private lead(): BotDecision {
+    const { level, rules, counts } = this.view;
+    const groups = [...this.plan.patterns];
+    if (groups.length === 1) return this.play(groups[0], '最后一手，出完');
+
+    // 最后几手：先出别人压不住的（拿回出牌权再出下一手）；没有的话下面的默认逻辑会先出小的、最后留一手最大的
+    if (groups.length <= 3) {
+      const sure = groups.filter((g) => !isBomb(g) && this.unbeatable(g)).sort((a, b) => comparePlayCost(a, b, level, rules));
+      if (sure.length > 0) return this.play(sure[0], `还剩 ${groups.length} 手：先出别人压不住的牌保住主动权`);
+    }
+
+    let candidates = groups.filter((g) => !isBomb(g));
+    if (candidates.length === 0) {
+      const bomb = groups.sort((a, b) => comparePlayCost(a, b, level, rules))[0];
+      return this.play(bomb, '只剩炸弹，出最小的');
+    }
+
+    // 对手只剩 1 张不出单张，只剩 2 张不出对子
+    const oppCounts = this.opponents.map((s) => counts[s]);
+    const avoid = (g: Pattern) => (g.type === 'single' && oppCounts.includes(1)) || (g.type === 'pair' && oppCounts.includes(2));
+    const safe = candidates.filter((g) => !avoid(g));
+    if (safe.length > 0) candidates = safe;
+    else if (oppCounts.includes(1)) {
+      const biggest = [...candidates].sort((a, b) => topValue(b, level) - topValue(a, level))[0];
+      return this.play(biggest, '对手只剩一张，只能出单张时出最大的');
+    }
+
+    // 队友快出完：出他可能接得住的小单张、小对子
+    if (counts[this.partner] > 0 && counts[this.partner] <= HELP_PARTNER_AT) {
+      const small = candidates
+        .filter((g) => (g.type === 'single' || g.type === 'pair') && !likelyCannotBeat(this.memory, this.partner, g))
+        .sort((a, b) => topValue(a, level) - topValue(b, level));
+      if (small.length > 0) return this.play(small[0], `队友只剩 ${counts[this.partner]} 张，出小牌让他接`);
+    }
+
+    // 默认：先出最小、最难单独处理的牌；对手都接不住的牌型优先
+    const score = (g: Pattern) => {
+      const loose = g.type === 'single' || g.type === 'pair' ? 0 : 1;
+      const blocked = this.opponents.length > 0 && this.opponents.every((s) => likelyCannotBeat(this.memory, s, g));
+      return topValue(g, level) + loose - (blocked ? 5 : 0);
+    };
+    const best = [...candidates].sort((a, b) => score(a) - score(b) || comparePlayCost(a, b, level, rules))[0];
+    const blocked = this.opponents.length > 0 && this.opponents.every((s) => likelyCannotBeat(this.memory, s, best));
+    return this.play(best, blocked ? '对手之前都没接过这种牌型，先出它' : '先出最小、最难单独处理的牌');
+  }
+}
+
+export function decideMove(view: BotView, difficulty: Difficulty): BotDecision {
+  if (difficulty === 'easy') return easyDecision(view);
+  return new Thinker(view, difficulty === 'hard').decide();
+}
+
+/** 进贡：同样大的牌里，选拿走后手数最少的那张（例如不拆同花顺） */
+export function decideTribute(hand: readonly Card[], view: Pick<BotView, 'level' | 'rules'>, difficulty: Difficulty): Card {
+  const candidates = tributeCandidates(hand, view.level, view.rules);
+  if (difficulty === 'easy' || candidates.length === 1) return candidates[0];
+  return bestToGive(hand, candidates, view);
+}
+
+/** 还贡：能还的牌里，选拿走后手数最少的那张；简单难度还最小的 */
+export function decideReturn(hand: readonly Card[], view: Pick<BotView, 'level' | 'rules'>, difficulty: Difficulty): Card {
+  const candidates = returnCandidates(hand, view.level, view.rules);
+  if (difficulty === 'easy') return [...candidates].sort((a, b) => cardValue(a, view.level) - cardValue(b, view.level))[0];
+  return bestToGive(hand, candidates, view);
+}
+
+function bestToGive(hand: readonly Card[], candidates: readonly Card[], { level, rules }: Pick<BotView, 'level' | 'rules'>): Card {
+  const scored = candidates.map((c) => {
+    const plan = planHand(hand.filter((x) => x.id !== c.id), level, rules);
+    return { c, hands: plan.hands, structures: structureScore(plan), value: cardValue(c, level) };
+  });
+  scored.sort((a, b) => a.hands - b.hands || b.structures - a.structures || a.value - b.value);
+  return scored[0].c;
+}

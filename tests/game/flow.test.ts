@@ -5,6 +5,7 @@ import {
   createRound,
   parseCards,
   passTurn,
+  payTribute,
   planTribute,
   playCards,
   returnTribute,
@@ -56,9 +57,10 @@ describe('所有人都过后由最后出牌者重新出', () => {
     expect(r.table).toBeNull();
     expect(r.turn).toBe(0);
     expect(r.passes).toEqual([]);
-    // 上一轮的动作保留到新一轮首家出牌为止
-    expect(r.actions[1]).toEqual({ kind: 'pass' });
+    // 新一轮开始时清空桌面
+    expect(r.actions).toEqual([null, null, null, null]);
     r = play(r, 0, '♠3');
+    expect(r.actions[0]).toMatchObject({ kind: 'play' });
     expect(r.actions[1]).toBeNull();
   });
 
@@ -158,8 +160,37 @@ describe('开局进贡', () => {
   const plan = planTribute([0, 1, 2, 3]);
   const hands = () => ['♠3 ♠4 ♠J', '♠5', '♠6', '♠A ♠K ♠7'].map(parseCards);
 
-  it('自动进贡，等收贡的人还贡后才能出牌，进贡者先出', () => {
+  it('进贡方手动选牌：不是最大的牌提示不合规定', () => {
     let r = createRound({ level: 2, hands: hands(), leader: 0, tribute: plan });
+    expect(r.phase).toBe('tributing');
+    expect(r.pendingTributes).toEqual([3]);
+    expect(() => play(r, 0, '♠3')).toThrow('进贡');
+    expect(() => payTribute(r, 3, ids(r, 3, ['♠K'])[0])).toThrow('不合规定');
+    expect(() => payTribute(r, 0, ids(r, 0, ['♠3'])[0])).toThrow('不需要进贡');
+    r = payTribute(r, 3, ids(r, 3, ['♠A'])[0]);
+    expect(r.phase).toBe('returning');
+    expect(r.tribute?.tributes.map((t) => cardLabel(t.card))).toEqual(['♠A']);
+  });
+
+  it('双下时两人都选好才交换，贡牌按大小分配', () => {
+    const double = planTribute([0, 2, 1, 3]);
+    let r = createRound({ level: 2, hands: ['♠3', '♠K ♠4', '♠5', '♠A ♠6'].map(parseCards), leader: 0, tribute: double });
+    r = payTribute(r, 1, ids(r, 1, ['♠K'])[0]);
+    // 一人选好时还不交换
+    expect(r.phase).toBe('tributing');
+    expect(r.hands[1]).toHaveLength(2);
+    r = payTribute(r, 3, ids(r, 3, ['♠A'])[0]);
+    expect(r.tribute?.tributes.map((t) => [t.from, t.to, cardLabel(t.card)])).toEqual([
+      [3, 0, '♠A'],
+      [1, 2, '♠K'],
+    ]);
+    expect(r.phase).toBe('returning');
+    expect(r.turn).toBe(3);
+  });
+
+  it('进贡后等收贡的人还贡才能出牌，进贡者先出', () => {
+    let r = createRound({ level: 2, hands: hands(), leader: 0, tribute: plan });
+    r = payTribute(r, 3, ids(r, 3, ['♠A'])[0]);
     expect(r.phase).toBe('returning');
     expect(r.turn).toBe(3);
     expect(r.hands[0].map(cardLabel)).toContain('♠A');

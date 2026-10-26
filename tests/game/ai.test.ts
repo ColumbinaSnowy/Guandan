@@ -148,13 +148,26 @@ describe('什么时候用炸弹', () => {
   const big = '♠9 ♣9 ♦9 ♥9 ♠3 ♠3 ♣3 ♦3 ♥3 ♠5 ♣7';
 
   it('对手快出完时用最小的、足以压过的炸弹（不从五个 3 里拆四个出来）', () => {
-    const r = decide(view({ hand: big, table: { seat: 1, cards: '♠A' }, counts: [11, 4, 20, 20] }));
+    const r = decide(view({ hand: big, table: { seat: 1, cards: '♠A' }, counts: [11, 5, 20, 20] }));
     expect(r.what).toBe(sorted('♠9 ♣9 ♦9 ♥9'));
   });
 
   it('有两个同样完整的炸弹时用小的那个', () => {
-    const r = decide(view({ hand: '♠9 ♣9 ♦9 ♥9 ♠5 ♣5 ♦5 ♥5 ♠7 ♣8', table: { seat: 1, cards: '♠A' }, counts: [10, 4, 20, 20] }));
+    const r = decide(view({ hand: '♠9 ♣9 ♦9 ♥9 ♠5 ♣5 ♦5 ♥5 ♠7 ♣8', table: { seat: 1, cards: '♠A' }, counts: [10, 5, 20, 20] }));
     expect(r.what).toBe(sorted('♠5 ♣5 ♦5 ♥5'));
+  });
+
+  it('炸 5 不炸 4：对手剩 4 张时不炸，剩 5 张时炸', () => {
+    const four = decide(view({ hand: big, table: { seat: 1, cards: '♠A' }, counts: [11, 4, 20, 20] }));
+    expect(four.what).toBe('pass');
+    expect(four.reason).toContain('炸 5 不炸 4');
+    const five = decide(view({ hand: big, table: { seat: 1, cards: '♠A' }, counts: [11, 5, 20, 20] }));
+    expect(five.what).toBe(sorted('♠9 ♣9 ♦9 ♥9'));
+  });
+
+  it('炸 5 不炸 4：另一个对手剩得更少（3 张）时照样要炸', () => {
+    const r = decide(view({ hand: big, table: { seat: 1, cards: '♠A' }, counts: [11, 4, 20, 3] }));
+    expect(r.what).toBe(sorted('♠9 ♣9 ♦9 ♥9'));
   });
 
   it('局面早期、对手出普通牌型时不炸', () => {

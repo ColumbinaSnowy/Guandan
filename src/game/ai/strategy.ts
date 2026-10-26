@@ -17,6 +17,8 @@ export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: '简单', no
 
 /** 对手剩这么多张或更少时视为「快出完了」，可以用炸弹、拆牌去拦 */
 export const URGENT_AT = 6;
+/** 对手剩这么多张时一般不炸：除非正好是一个 4 张炸弹，否则一手出不完（炸 5 不炸 4） */
+export const BOMB_ONLY_AT = 4;
 /** 队友剩这么多张或更少时，先出小牌帮他走 */
 export const HELP_PARTNER_AT = 5;
 /** 牌桌上出过的牌少于这个数时算「局面早期」 */
@@ -149,7 +151,17 @@ class Thinker {
   }
 
   /**
-   * 要不要用炸弹：对手快出完、或者炸了之后自己能很快出完。
+   * 炸 5 不炸 4：对手剩 4 张时，除非正好是 4 张的炸弹，否则不可能一手出完，不值得为他用炸弹；
+   * 剩 5 张可能是顺子、三带二、同花顺，一手就能走，要炸。
+   * 返回快出完、值得为他用炸弹的对手中剩牌最少的张数（没有则为 Infinity）。
+   */
+  private get bombThreat(): number {
+    const counts = this.opponents.map((s) => this.view.counts[s]).filter((n) => n <= URGENT_AT && n !== BOMB_ONLY_AT);
+    return Math.min(Infinity, ...counts);
+  }
+
+  /**
+   * 要不要用炸弹：对手快出完（炸 5 不炸 4）、或者炸了之后自己能很快出完。
    * 用最小的够用的炸弹，但不拆更大的炸弹（例如有五个 3 时不拿其中四个当炸弹，留下一张单 3）。
    */
   private chooseBomb(bombs: readonly Option[]): BotDecision | null {
@@ -157,14 +169,20 @@ class Thinker {
     const { level, rules } = this.view;
     const smallest = [...bombs].sort((a, b) => a.plan.hands - b.plan.hands || comparePlayCost(a.p, b.p, level, rules))[0];
     // 只在对手快出完、或者炸了自己能很快出完时才炸；局面早期这两条一般都不满足，自然不会炸
+    const threat = this.bombThreat;
+    const urgent = threat !== Infinity;
     const finishSoon = smallest.plan.hands <= 2;
-    if (!this.urgent && !finishSoon) return null;
-    if (this.hard && !this.urgent && smallest.plan.hands > 1 && couldBeOverBombed(this.memory, smallest.p, level, rules.straightFlushAboveBombSize)) {
+    if (!urgent && !finishSoon) {
+      return this.minOpp === BOMB_ONLY_AT
+        ? { move: PASS, reason: '对手剩 4 张，只有炸弹才能一次出完，先不炸（炸 5 不炸 4）' }
+        : null;
+    }
+    if (this.hard && !urgent && smallest.plan.hands > 1 && couldBeOverBombed(this.memory, smallest.p, level, rules.straightFlushAboveBombSize)) {
       return { move: PASS, reason: '推算对手可能有更大的炸弹会反压，先不炸' };
     }
     return this.play(
       smallest.p,
-      this.urgent ? `对手只剩 ${this.minOpp} 张，用最小的炸弹抢回主动权` : `炸了之后只剩 ${smallest.plan.hands} 手，可以炸`,
+      urgent ? `对手只剩 ${threat} 张，用最小的炸弹抢回主动权` : `炸了之后只剩 ${smallest.plan.hands} 手，可以炸`,
     );
   }
 

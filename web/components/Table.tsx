@@ -16,7 +16,10 @@ import {
   DIFFICULTY_NAMES,
   unlockAll,
   unlockGroup,
+  SUITS,
+  straightFlushSuits,
   type Arrangement,
+  type Card,
   type CardTransfer,
   type ClientMessage,
   type LockGroup,
@@ -24,12 +27,13 @@ import {
   type PlayerView,
   type Seat,
   type SeatView,
+  type Suit,
 } from '../../src';
 import { useNow } from '../hooks';
 import { useViewport } from '../orientation';
 import { session, storageGet, storageSet } from '../storage';
 import { toast } from '../toast';
-import { CardRow, CardView } from './Card';
+import { CardRow, CardView, SUIT_SYMBOLS } from './Card';
 import { Hand, groupTitle } from './Hand';
 import { Settlement } from './Settlement';
 
@@ -293,6 +297,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
 
       <div class={`my-bar${myTurn || returning || tributing ? ' my-turn' : ''}`}>
         <MyInfo seat={mySeat === null ? null : view.seats[mySeat]} view={view} remaining={remaining} />
+        {mySeat !== null && hand.length >= 5 && <StraightFlushHint hand={hand} level={level} />}
         <div class={`status-msg${myTurn || returning || tributing ? ' mine' : ''}`}>{center}</div>
         <div class="actions">
           {myTurn && (
@@ -327,11 +332,16 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
             <button class="btn small" onClick={onLock}>
               锁定
             </button>
-            <button class="btn small" onClick={onAuto}>
-              一键理牌
+            <button class="btn small" onClick={onAuto} aria-label="一键理牌">
+              <span class="long-label">一键</span>理牌
             </button>
-            <button class="btn small" disabled={arrangement.groups.length === 0} onClick={() => saveArrangement(unlockAll(arrangement))}>
-              全部解锁
+            <button
+              class="btn small"
+              disabled={arrangement.groups.length === 0}
+              onClick={() => saveArrangement(unlockAll(arrangement))}
+              aria-label="全部解锁"
+            >
+              <span class="long-label">全部</span>解锁
             </button>
           </div>
         )}
@@ -505,6 +515,28 @@ function MyInfo({ seat, view, remaining }: { seat: SeatView | null; view: Player
       <span class="seat-name">{seat.name}</span>
       <SeatStatus seat={seat} view={view} mine />
       {active && remaining !== null && <Countdown seconds={remaining} />}
+    </div>
+  );
+}
+
+const SUIT_NAMES: Record<Suit, string> = { S: '黑桃', H: '红桃', C: '梅花', D: '方块' };
+
+/** 同花顺提示：♠ ♥ ♣ ♦ 四个花色，手里能组成这个花色的同花顺就亮起，否则是灰色 */
+function StraightFlushHint({ hand, level }: { hand: readonly Card[]; level: number }) {
+  const handKey = hand.map((c) => c.id).join(',');
+  const lit = useMemo(() => new Set(straightFlushSuits(hand, level)), [handKey, level]);
+  return (
+    <div class="sf-hint" title="能组成同花顺的花色会亮起">
+      <span class="sf-label">同花顺</span>
+      {SUITS.map((s) => (
+        <span
+          key={s}
+          class={`sf-suit ${s === 'H' || s === 'D' ? 'red' : 'black'}${lit.has(s) ? ' on' : ''}`}
+          aria-label={`${SUIT_NAMES[s]}${lit.has(s) ? '可以' : '不能'}组成同花顺`}
+        >
+          {SUIT_SYMBOLS[s]}
+        </span>
+      ))}
     </div>
   );
 }

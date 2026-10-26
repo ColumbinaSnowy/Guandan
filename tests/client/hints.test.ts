@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { defineRules, identify, parseCards, straightFlushSuits } from '../../src';
+
+const L = 2; // ♥2 是逢人配
+
+describe('同花顺提示', () => {
+  it('五张同花色连续的牌：对应花色亮起', () => {
+    expect(straightFlushSuits(parseCards('♠3 ♠4 ♠5 ♠6 ♠7 ♣9'), L)).toEqual(['S']);
+  });
+
+  it('同时有几个花色的同花顺，按 ♠ ♥ ♣ ♦ 的顺序列出', () => {
+    const hand = parseCards('♦8 ♦9 ♦10 ♦J ♦Q ♥3 ♥4 ♥5 ♥6 ♥7');
+    expect(straightFlushSuits(hand, L)).toEqual(['H', 'D']);
+  });
+
+  it('差一张时，红桃级牌可以补上', () => {
+    expect(straightFlushSuits(parseCards('♣3 ♣4 ♣6 ♣7'), L)).toEqual([]);
+    expect(straightFlushSuits(parseCards('♣3 ♣4 ♣6 ♣7 ♥2'), L)).toEqual(['C']);
+  });
+
+  it('两张逢人配可以补两张', () => {
+    expect(straightFlushSuits(parseCards('♦9 ♦J ♦K ♥2 ♥2'), L)).toEqual(['D']);
+  });
+
+  it('A 可以当 1 或 14，不能绕过 2', () => {
+    expect(straightFlushSuits(parseCards('♠A ♠2 ♠3 ♠4 ♠5'), 9)).toEqual(['S']);
+    expect(straightFlushSuits(parseCards('♠10 ♠J ♠Q ♠K ♠A'), L)).toEqual(['S']);
+    expect(straightFlushSuits(parseCards('♠Q ♠K ♠A ♠2 ♠3'), 9)).toEqual([]);
+  });
+
+  it('级牌在同花顺里按原来的点数算', () => {
+    // 打 5：♠5 是级牌，仍然能和 3、4、6、7 组成同花顺
+    expect(straightFlushSuits(parseCards('♠3 ♠4 ♠5 ♠6 ♠7'), 5)).toEqual(['S']);
+  });
+
+  it('关掉逢人配后红桃级牌不能补牌', () => {
+    expect(straightFlushSuits(parseCards('♣3 ♣4 ♣6 ♣7 ♥2'), L, defineRules({ wildcards: false }))).toEqual([]);
+  });
+
+  it('和规则引擎的判断一致：提示亮起的花色确实能组成同花顺', () => {
+    const hand = parseCards('♣3 ♣4 ♣6 ♣7 ♥2');
+    expect(straightFlushSuits(hand, L)).toEqual(['C']);
+    expect(identify(hand, L).map((p) => p.type)).toContain('straightFlush');
+  });
+});

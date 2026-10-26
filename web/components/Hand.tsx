@@ -62,7 +62,7 @@ export function Hand(props: HandProps) {
   const drag = useRef<Drag | null>(null);
   const [groupDrag, setGroupDrag] = useState<{ id: number; startX: number; dx: number } | null>(null);
 
-  // 在第一次绘制前就量好宽度，否则牌会先出现在最左边再滑到中间
+  // 在第一次绘制前就量好宽度
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -212,8 +212,9 @@ export function Hand(props: HandProps) {
     props.onGroupMenu(group, p.x, p.y);
   };
 
-  // DOM 里按 id 排序、用 z-index 控制叠放，避免重排时打断发牌动画
-  const sorted = [...hand].sort((a, b) => a.id - b.id);
+  // DOM 里按 id 排序、用 z-index 控制叠放，避免重排时打断发牌动画。
+  // 量到宽度之前不画牌：否则牌会先按宽度 0 画在最左边，再带着 left 过渡滑到正确位置
+  const sorted = width > 0 ? [...hand].sort((a, b) => a.id - b.id) : [];
 
   return (
     <div

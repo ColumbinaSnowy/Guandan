@@ -16,6 +16,7 @@ import {
   DIFFICULTY_NAMES,
   unlockAll,
   unlockGroup,
+  unlockSelected,
   SUITS,
   lockedIds,
   straightFlushOptions,
@@ -231,6 +232,20 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
 
   const onLock = () => applyLock(lockCards(arrangement, hand, [...selected], level));
 
+  // 解锁：选中了锁定组里的牌就只解锁那几组（点组里任意一张会选中整组），什么都没选中时全部解锁
+  const selectedGroups = arrangement.groups.filter((g) => g.cardIds.some((id) => selected.has(id)));
+  const onUnlock = () => {
+    if (selectedGroups.length === 0) {
+      saveArrangement(unlockAll(arrangement));
+      toast('已全部解锁');
+      return;
+    }
+    const r = unlockSelected(arrangement, [...selected]);
+    saveArrangement(r.arrangement);
+    setSelected(new Set());
+    toast(`已解锁：${r.unlocked.map((g) => groupTitle(g, level)).join('、')}`);
+  };
+
   const onAuto = () => {
     const r = autoArrange(arrangement, hand, level);
     if (r.added.length === 0) {
@@ -388,14 +403,21 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
             <button class="btn small" onClick={onAuto} aria-label="一键理牌">
               <span class="long-label">一键</span>理牌
             </button>
-            <button
-              class="btn small"
-              disabled={arrangement.groups.length === 0}
-              onClick={() => saveArrangement(unlockAll(arrangement))}
-              aria-label="全部解锁"
-            >
-              <span class="long-label">全部</span>解锁
-            </button>
+            {selectedGroups.length > 0 ? (
+              <button class="btn small" onClick={onUnlock} aria-label="解锁选中的组">
+                解锁<span class="long-label">选中</span>
+              </button>
+            ) : (
+              <button
+                class="btn small"
+                disabled={arrangement.groups.length === 0}
+                onClick={onUnlock}
+                aria-label="全部解锁"
+                title="先点一组锁定的牌，可以只解锁那一组"
+              >
+                全<span class="long-label">部</span>解<span class="long-label">锁</span>
+              </button>
+            )}
           </div>
         )}
       </div>

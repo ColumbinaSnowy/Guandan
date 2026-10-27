@@ -114,6 +114,13 @@ export function unlockGroup(arr: Arrangement, groupId: number): Arrangement {
   return { ...arr, groups: arr.groups.filter((g) => g.id !== groupId) };
 }
 
+/** 解锁选中的牌所在的组（选中的牌可能跨几个组），其他组不动 */
+export function unlockSelected(arr: Arrangement, cardIds: readonly number[]): { arrangement: Arrangement; unlocked: LockGroup[] } {
+  const ids = new Set(cardIds);
+  const unlocked = arr.groups.filter((g) => g.cardIds.some((id) => ids.has(id)));
+  return { arrangement: { ...arr, groups: arr.groups.filter((g) => !unlocked.includes(g)) }, unlocked };
+}
+
 export function unlockAll(arr: Arrangement): Arrangement {
   return { ...arr, groups: [] };
 }

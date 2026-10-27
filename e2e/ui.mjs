@@ -21,6 +21,8 @@ async function newPage(contextOptions, label) {
   return page;
 }
 
+const check = (ok, text) => console.log(ok ? `  ✓ ${text}` : `  ✗ ${text} → 错误`);
+
 /** 房间页上至少有 n 个机器人（在页面里执行） */
 const BOTS_AT_LEAST = (n) => [...document.querySelectorAll('.lobby-seat .tag')].filter((t) => t.textContent.startsWith('机器人')).length >= n;
 
@@ -183,6 +185,28 @@ async function desktop() {
   await page.waitForTimeout(150);
   console.log('  一键理牌后：', (await page.locator('.toast').allInnerTexts()).at(-1), '| 组：', await page.locator('.group-label').allInnerTexts());
   await page.screenshot({ path: SHOTS + 'desktop-arranged.png' });
+
+  // 点一组锁定的牌 → 按钮变成「解锁选中」，只解锁这一组
+  const unlockLabel = () =>
+    page.evaluate(() => [...document.querySelectorAll('.arrange-actions button')].map((b) => b.getAttribute('aria-label')).find((t) => t?.includes('解锁')));
+  const before = await page.locator('.group-label').count();
+  if (before >= 2) {
+    check(await unlockLabel() === '全部解锁', '没选牌时按钮是「全部解锁」');
+    const first = await page.locator('.group-box').first().boundingBox();
+    await page.mouse.click(first.x + 10, first.y + first.height - 20);
+    await page.waitForTimeout(100);
+    const selectedCount = await page.locator('.card.in-hand.sel').count();
+    check(await unlockLabel() === '解锁选中的组', `点一组锁定的牌（选中 ${selectedCount} 张）后按钮变成「解锁选中」`);
+    await page.evaluate(() => document.querySelector('.arrange-actions button[aria-label="解锁选中的组"]')?.click());
+    await page.waitForTimeout(150);
+    const after = await page.locator('.group-label').count();
+    check(after === before - 1, `只解锁了这一组：组数 ${before} → ${after}`);
+    check((await page.locator('.card.in-hand.sel').count()) === 0, '解锁后取消选中');
+    await clickText(page, '一键理牌');
+    await page.waitForTimeout(150);
+  } else {
+    console.log(`  一键理牌只锁了 ${before} 组，没法测单独解锁（不算失败）`);
+  }
 
   // 右键锁定组 → 解锁
   const groups = await page.locator('.group-label').count();

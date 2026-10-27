@@ -853,7 +853,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .compact .watch-bar { gap: 4px; }
 .compact .watch-count { margin-left: 4px; }
 .compact .arrange-actions { gap: 4px; }
-/* 窄屏上按钮用短名字：「一键理牌」→「理牌」，「全部解锁」→「解锁」 */
+/* 窄屏上按钮用短名字：「一键理牌」→「理牌」，「全部解锁」→「全解」，「解锁选中」→「解锁」 */
 .compact .long-label { display: none; }
 .compact .sf-hint { padding: 2px 4px; gap: 3px; }
 .compact .sf-label { display: none; }

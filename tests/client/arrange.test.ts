@@ -14,6 +14,7 @@ import {
   suggestPlays,
   unlockAll,
   unlockGroup,
+  unlockSelected,
   type Arrangement,
   type Card,
   type Pattern,
@@ -80,6 +81,23 @@ describe('锁定判定', () => {
     arr = locked(arr, hand, '♠3 ♣4 ♦5 ♠6 ♣7');
     expect(arr.groups.map((g) => g.color).sort()).toEqual([0, 1]);
     expect(unlockAll(arr).groups).toEqual([]);
+  });
+
+  it('只解锁选中的牌所在的组，其他组保留', () => {
+    let arr = locked(EMPTY_ARRANGEMENT, hand, '♠K ♣K');
+    arr = locked(arr, hand, '♠9 ♣9 ♦9 ♥9');
+    arr = locked(arr, hand, '♠3 ♣4 ♦5 ♠6 ♣7');
+    const [pair, bomb, straight] = arr.groups;
+    // 点一下组里的牌会选中整组：只解锁炸弹
+    const r = unlockSelected(arr, bomb.cardIds);
+    expect(r.unlocked).toEqual([bomb]);
+    expect(r.arrangement.groups).toEqual([pair, straight]);
+    // 选中的牌跨两个组，还夹着一张散牌：两个组都解锁
+    const two = unlockSelected(arr, [...pick(hand, '♠K ♠3'), ...pick(hand, '♠A')]);
+    expect(two.unlocked).toEqual([pair, straight]);
+    expect(two.arrangement.groups).toEqual([bomb]);
+    // 只选了散牌：什么都不解锁
+    expect(unlockSelected(arr, pick(hand, '♠A')).unlocked).toEqual([]);
   });
 });
 

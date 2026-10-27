@@ -1,16 +1,16 @@
 import { useState } from 'preact/hooks';
-import type { NetConfig } from '../config';
 import { enterGameMode } from '../orientation';
 
 interface HomeProps {
   initialName: string;
   error: string;
-  savedRooms: string[];
-  net: NetConfig;
+  /** 上次所在的房间（没点「离开」就关掉了页面） */
+  lastRoom: string | null;
+  /** 游戏服务器地址，开发时显示 */
+  server: string;
   onCreate(name: string): void;
   onJoin(code: string, name: string): void;
-  onResume(code: string): void;
-  onForget(code: string): void;
+  onForget(): void;
 }
 
 export function Home(props: HomeProps) {
@@ -39,7 +39,6 @@ export function Home(props: HomeProps) {
     props.onJoin(code, name.trim());
   };
 
-  const sig = props.net.signaling;
   return (
     <div class="home">
       <div class="home-card">
@@ -84,19 +83,17 @@ export function Home(props: HomeProps) {
                 加入
               </button>
             </div>
-            {props.savedRooms.length > 0 && (
+            {props.lastRoom && (
               <div class="saved">
-                {props.savedRooms.map((c) => (
-                  <div key={c} class="saved-row">
-                    <span>我创建的房间 {c}</span>
-                    <button class="btn small" onClick={() => props.onResume(c)}>
-                      恢复
-                    </button>
-                    <button class="btn small ghost" onClick={() => props.onForget(c)}>
-                      删除
-                    </button>
-                  </div>
-                ))}
+                <div class="saved-row">
+                  <span>上次的房间 {props.lastRoom}</span>
+                  <button class="btn small" onClick={() => props.onJoin(props.lastRoom!, name.trim())}>
+                    回去
+                  </button>
+                  <button class="btn small ghost" onClick={props.onForget}>
+                    不用了
+                  </button>
+                </div>
               </div>
             )}
             <button class="btn ghost small" onClick={() => setEntered(false)}>
@@ -106,13 +103,8 @@ export function Home(props: HomeProps) {
         )}
         {shownError && <div class="error">{shownError}</div>}
       </div>
-      {/* 联机配置只在开发时显示，方便调试；玩家用不到 */}
-      {import.meta.env.DEV && (
-        <div class="net-info">
-          信令 {sig.secure ? 'https' : 'http'}://{sig.host}:{sig.port}
-          {sig.path}，STUN {props.net.iceServers.length ? props.net.iceServers.map((s) => String(s.urls)).join('，') : '无'}
-        </div>
-      )}
+      {/* 服务器地址只在开发时显示，方便调试；玩家用不到 */}
+      {import.meta.env.DEV && <div class="net-info">服务器 {props.server}</div>}
     </div>
   );
 }

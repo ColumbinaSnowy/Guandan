@@ -6,3 +6,6 @@ dist/
 .env*.local
 # 界面测试截图
 e2e/shots/
+# 服务器打包结果、本地运行时保存的房间
+dist-server/
+rooms/

@@ -16,6 +16,7 @@ const SUITES = {
   online: { file: 'ui.mjs', env: { MODE: 'online' }, about: '4 个标签页联机打一局' },
   partner: { file: 'partner.mjs', env: {}, about: '出完后看队友的手牌' },
   spectate: { file: 'spectate.mjs', env: {}, about: '观战位' },
+  hostleave: { file: 'hostleave.mjs', env: {}, about: '房主中途关掉页面，牌局继续；房主回来接着打' },
   sf: { file: 'sf.mjs', env: {}, about: '点同花顺花色选中那组牌' },
   dbltap: { file: 'dbltap.mjs', env: {}, about: 'iOS 快速连点不放大页面' },
 };

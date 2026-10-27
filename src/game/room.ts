@@ -13,6 +13,8 @@ export interface PlayerInfo {
   id: string;
   name: string;
   connected: boolean;
+  /** 什么时候掉线的（毫秒时间戳）；在线时没有 */
+  offlineSince?: number;
 }
 
 export type Occupant = { kind: 'human'; playerId: string } | { kind: 'bot'; name: string; difficulty: Difficulty } | null;
@@ -58,6 +60,8 @@ export interface RoomOptions {
 type GameAction = Extract<ClientMessage, { t: 'play' | 'pass' | 'return' | 'tribute' }>;
 
 export const DEFAULT_TURN_SECONDS = 30;
+/** 房主掉线多久后把房主交给别人 */
+export const HOST_GRACE_MS = 30_000;
 const MAX_PLAYERS = 12;
 const LOG_SIZE = 40;
 
@@ -66,7 +70,7 @@ export const cleanName = (name: string): string => name.trim().slice(0, 12) || '
 export const seatLabel = (seat: Seat): string => `座位${seat + 1}`;
 
 /**
- * 主机上的权威房间：所有洗牌、发牌、出牌校验、轮转、升级、进贡都在这里调用规则引擎完成。
+ * 服务器上的权威房间：所有洗牌、发牌、出牌校验、轮转、升级、进贡都在这里调用规则引擎完成。
  * 不依赖网络：网络层把收到的消息交给 handle()，再把 view() 的结果分别发给每个玩家。
  */
 export class HostRoom {
@@ -105,10 +109,11 @@ export class HostRoom {
     );
   }
 
-  /** 房主刷新后恢复：除房主外所有人先标为掉线，等他们重连；当前这一步重新计时 */
+  /** 服务器重启后恢复：所有人先标为掉线，等他们重连；当前这一步重新计时 */
   static restore(json: string, options: RoomOptions = {}): HostRoom {
     const data = JSON.parse(json) as RoomData;
-    data.players = data.players.map((p) => ({ ...p, connected: p.id === data.hostId }));
+    const now = (options.now ?? Date.now)();
+    data.players = data.players.map((p) => ({ ...p, connected: false, offlineSince: now }));
     // 旧版本保存的设置可能缺字段
     data.settings = {
       turnSeconds: data.settings?.turnSeconds ?? DEFAULT_TURN_SECONDS,
@@ -172,12 +177,14 @@ export class HostRoom {
     if (known) {
       if (!known.connected) this.log(`${known.name} 重新连接`);
       known.connected = true;
+      delete known.offlineSince;
       return playerId;
     }
-    const offline = d.players.find((p) => p.name === clean && !p.connected && p.id !== d.hostId);
+    const offline = d.players.find((p) => p.name === clean && !p.connected);
     if (offline) {
       this.rebind(offline.id, playerId);
       offline.connected = true;
+      delete offline.offlineSince;
       this.log(`${clean} 重新连接`);
       return playerId;
     }
@@ -192,6 +199,7 @@ export class HostRoom {
     const p = this.data.players.find((x) => x.id === playerId);
     if (!p || !p.connected) return;
     p.connected = false;
+    p.offlineSince = this.now();
     this.log(`${p.name} 掉线了`);
     // 观战位不为掉线的人保留，空出来给别人
     this.data.watchers = this.data.watchers.map((id) => (id === playerId ? null : id));
@@ -207,7 +215,9 @@ export class HostRoom {
     const player = d.players.find((p) => p.id === playerId);
     if (!player) throw new GameError('你不在这个房间里');
     switch (msg.t) {
+      // 握手消息由服务器处理，不会进到房间里
       case 'hello':
+      case 'create':
       case 'ping':
         return;
       case 'watch': {
@@ -329,7 +339,31 @@ export class HostRoom {
    * 超时处理（网络层定时调用）：轮到的真人超时就自动不出；
    * 如果他是本轮首家，自动出最小的单张；还贡超时自动还最小的牌。有动作时返回 true。
    */
+  /** 定时调用：房主离线太久就换人，出牌超时就自动处理。返回状态是否有变化 */
   tick(): boolean {
+    const handedOver = this.handOverHost();
+    return this.tickTurn() || handedOver;
+  }
+
+  /**
+   * 房主掉线超过 HOST_GRACE_MS（刷新页面很快就回来，不急着换）后，
+   * 把房主交给在线的人：优先已入座的玩家，其次观战和旁观的人。
+   */
+  private handOverHost(): boolean {
+    const d = this.data;
+    const host = d.players.find((p) => p.id === d.hostId);
+    if (host?.connected) return false;
+    if (host && this.now() - (host.offlineSince ?? 0) < HOST_GRACE_MS) return false;
+    const online = d.players.filter((p) => p.connected);
+    const next = online.find((p) => this.seatOf(p.id) !== null) ?? online[0];
+    if (!next) return false;
+    d.hostId = next.id;
+    d.ready = d.ready.filter((id) => id !== next.id);
+    this.log(`房主离线，${next.name} 成为房主`);
+    return true;
+  }
+
+  private tickTurn(): boolean {
     const d = this.data;
     const round = d.round;
     if (d.phase !== 'playing' || !round || d.turnDeadline === null || this.now() < d.turnDeadline) return false;
@@ -484,6 +518,7 @@ export class HostRoom {
     d.seats = d.seats.map((o) => (o?.kind === 'human' && o.playerId === oldId ? { kind: 'human', playerId: newId } : o));
     d.ready = d.ready.map((id) => (id === oldId ? newId : id));
     d.watchers = d.watchers.map((id) => (id === oldId ? newId : id));
+    if (d.hostId === oldId) d.hostId = newId;
   }
 
   private restartClock(): void {

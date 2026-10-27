@@ -6,9 +6,17 @@ import type { CardTransfer } from '../tribute';
 import type { Difficulty } from './ai/strategy';
 import type { HistoryEntry, RoundState, SeatAction, TablePlay } from './flow';
 
-/** 客户端 → 主机 */
+/** 客户端 → 服务器（hello 和 create 是连上后的第一条消息，其余交给房间处理） */
 export type ClientMessage =
-  | { t: 'hello'; playerId: string; name: string }
+  | { t: 'hello'; playerId: string; name: string; code: string }
+  | {
+      t: 'create';
+      playerId: string;
+      name: string;
+      turnSeconds?: number;
+      /** 机器人每步固定等多久（测试用，服务器允许时才生效） */
+      botDelayMs?: number;
+    }
   | { t: 'ping' }
   | { t: 'sit'; seat: Seat }
   | { t: 'stand' }
@@ -23,9 +31,9 @@ export type ClientMessage =
   | { t: 'pass' }
   | { t: 'return'; cardId: number };
 
-/** 主机 → 客户端 */
+/** 服务器 → 客户端 */
 export type HostMessage =
-  | { t: 'welcome'; playerId: string }
+  | { t: 'welcome'; playerId: string; code: string }
   | { t: 'state'; view: PlayerView }
   | { t: 'error'; message: string }
   | { t: 'ping' };
@@ -132,6 +140,8 @@ const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard'];
 
 const isSeat = (v: unknown): v is Seat => v === 0 || v === 1 || v === 2 || v === 3;
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+const isPlayerId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v);
+export const isRoomCode = (v: unknown): v is string => typeof v === 'string' && /^\d{6}$/.test(v);
 
 /** 校验来自网络的消息（不可信），不合法返回 null */
 export function parseClientMessage(raw: unknown): ClientMessage | null {
@@ -139,9 +149,22 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   const m = raw as Record<string, unknown>;
   switch (m.t) {
     case 'hello':
-      return typeof m.playerId === 'string' && m.playerId.length > 0 && m.playerId.length <= 64 && typeof m.name === 'string'
-        ? { t: 'hello', playerId: m.playerId, name: m.name.slice(0, 32) }
+      return isPlayerId(m.playerId) && typeof m.name === 'string' && isRoomCode(m.code)
+        ? { t: 'hello', playerId: m.playerId, name: m.name.slice(0, 32), code: m.code }
         : null;
+    case 'create': {
+      if (!isPlayerId(m.playerId) || typeof m.name !== 'string') return null;
+      const msg: Extract<ClientMessage, { t: 'create' }> = { t: 'create', playerId: m.playerId, name: m.name.slice(0, 32) };
+      if (m.turnSeconds !== undefined) {
+        if (!isInt(m.turnSeconds) || m.turnSeconds < 0 || m.turnSeconds > 300) return null;
+        msg.turnSeconds = m.turnSeconds;
+      }
+      if (m.botDelayMs !== undefined) {
+        if (!isInt(m.botDelayMs) || m.botDelayMs < 0 || m.botDelayMs > 10_000) return null;
+        msg.botDelayMs = m.botDelayMs;
+      }
+      return msg;
+    }
     case 'ping':
       return { t: 'ping' };
     case 'sit':

@@ -17,28 +17,38 @@ src/                 规则引擎和房间逻辑：纯 TypeScript，不依赖 DO
   round.ts           一局结束后的结算：升级、打 A、进贡关系
   tribute.ts         进贡、抗贡、还贡
   game/flow.ts       一局内的流程：出牌、过、接风、名次、出牌记录
-  game/room.ts       HostRoom：权威的房间状态，按玩家生成各自的视图（PlayerView），save/restore
-  game/protocol.ts   客户端与主机之间的消息格式和校验（parseClientMessage）
+  game/room.ts       HostRoom：权威的房间状态，按玩家生成各自的视图（PlayerView），serialize/restore，房主交接
+  game/protocol.ts   客户端与服务器之间的消息格式和校验（parseClientMessage），握手是 hello / create
   game/ai/           机器人：plan.ts 手牌规划（DFS，求最少手数），strategy.ts 出牌策略和难度，
                      view.ts 机器人只能拿到公开信息（BotView），memory.ts 记牌
   client/            界面用的辅助逻辑：arrange.ts 理牌（锁定组）和提示，hints.ts 同花顺提示和记牌器
+server/              游戏服务器（Node），tsconfig.server.json 检查
+  rooms.ts           RoomManager：所有房间，转发消息、广播视图、机器人、倒计时、保存、清理没人的房间
+  main.ts            WebSocket（ws 库）：attachGameServer 挂到任意 HTTP 服务器上，startServer 单独启动
+  store.ts           FileStore：每个房间一个 JSON 文件，服务器重启后恢复
+  cli.ts             正式环境入口（打包成 dist-server/server.cjs）
 web/                 Preact 界面（Vite 的 root），tsconfig.web.json 单独检查
-  app.tsx            入口：建房、加入、刷新后自动回到房间；地址参数 ?botDelay= ?turn=
-  session.ts         主机会话（在房主浏览器里跑 HostRoom 和机器人）和客户端会话
-  net.ts / config.ts PeerJS 联机；信令和 STUN/TURN 配置（构建时用 VITE_* 环境变量）
+  app.tsx            入口：建房、加入、刷新后自动回到房间（地址栏 #room=）；地址参数 ?botDelay= ?turn= ?server=
+  session.ts         连到服务器上的一个房间：建房成功后再重连就按房间号进房
+  net.ts / config.ts WebSocket 连接（断线自动重连、心跳超时）；服务器地址默认是同域名的 /ws/
   components/        Home、Lobby（房间页）、Table（牌桌）、Hand（手牌）、Card、Settlement（结算）
   styles.css         「茶馆牌桌」风格：木桌台呢、米白纸牌、朱红印章；.compact 是手机布局
   public/            PWA 图标和 manifest（iPhone 只认 PNG 图标）
-tests/               Vitest 单元测试（引擎、房间、协议、AI、提示等）
+tests/               Vitest 单元测试（引擎、房间、协议、AI、提示；tests/server 真的起服务器、用 WebSocket 连）
+e2e/                 浏览器界面测试（npm run e2e）
 scripts/             simulate.ts 机器人对打统计，diagnose.ts 排查用
-deploy/              setup.sh 服务器一键安装，upload.ps1 构建并上传
+deploy/              setup.sh 服务器一键安装，upload.ps1 构建并上传网页和游戏服务器
 ```
 
-### 联机方式（主机模式）
+### 联机方式（服务器托管）
 
-- 房主的浏览器里运行权威的 `HostRoom`，其他人通过 PeerJS（WebRTC）连到房主。
-- 服务器只做三件事：提供静态网页、PeerJS 信令、TURN 中转，不跑游戏逻辑。
-- 主机按人生成视图，每人只收到自己该看到的信息：
+- 房间运行在服务器上：每个房间是一个 `HostRoom`，由 `RoomManager` 管理。浏览器只是客户端，通过 WebSocket（`/ws/`）收发消息。
+- 机器人、出牌倒计时都在服务器上跑，所以谁掉线都不影响牌局（掉线的人轮到时超时自动出）。
+- **房主掉线：** 超过 30 秒（`HOST_GRACE_MS`）还没回来，房主自动交给在线的人，优先已入座的玩家。
+- **重连：** 同一个标签页刷新（playerId 存在 sessionStorage）直接回到原位；关掉标签页再打开时 playerId 变了，用同一个昵称进同一个房间号，会接管掉线的同名玩家（包括房主）。
+- 房间每次变化后 1 秒内存盘；服务器重启（SIGTERM）前先保存，重启后所有人标为掉线，等大家重连。没人连着的房间 2 小时后解散。
+- 开发时（`npm run dev`）游戏服务器挂在 vite 自己的服务器上（`/ws/`，房间只在内存里）。
+- 服务器按人生成视图，每人只收到自己该看到的信息：
   - 自己的手牌；
   - 自己出完后，队友的手牌（`partnerHand`）；
   - 坐观战位时，全场手牌和出牌记录（`spectate`）。
@@ -55,17 +65,20 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm run dev` | 本地开发：网页 http://localhost:5173，信令服务器在 9000 端口 |
-| `npm test` | 运行全部单元测试（目前 233 个，全部通过） |
-| `npm run typecheck` | 分别检查引擎（tsconfig.json）和界面（tsconfig.web.json） |
+| `npm run dev` | 本地开发：网页和游戏服务器都在 http://localhost:5173（WebSocket 是 /ws/） |
+| `npm test` | 运行全部单元测试（目前 248 个，全部通过） |
+| `npm run typecheck` | 分别检查引擎（tsconfig.json）、界面（tsconfig.web.json）、服务器（tsconfig.server.json） |
 | `npm run simulate` | 机器人对打多局，看胜率和各难度表现 |
-| `npm run build` | 构建到 dist/ |
+| `npm run build` | 网页构建到 dist/ |
+| `npm run build:server` | 游戏服务器打包成一个文件 dist-server/server.cjs（esbuild，目标 Node 18） |
+| `npm run serve` | 本机运行打包好的游戏服务器（PORT、HOST、DATA_DIR 环境变量） |
 | `npm run e2e` | 界面测试（见下面） |
 
 ### 测试用的地址参数
 
-- `?botDelay=40`：机器人每步固定 40 毫秒，默认是随机的 0.8 到 2 秒。
-- `?turn=0`：不限出牌时间。
+- `?botDelay=40`：机器人每步固定 40 毫秒，默认是随机的 0.8 到 2 秒。只有开发服务器认（`allowBotDelay`），正式服务器忽略。
+- `?turn=0`：新建房间不限出牌时间（房主在房间页也能改）。
+- `?server=wss://…/ws/`：连别的游戏服务器。
 
 ### 界面测试（e2e/）
 
@@ -83,6 +96,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | spectate | 观战位：房间页、切换视角、全部手牌、出牌记录、手机布局、结算 |
 | sf | 点同花顺花色选中那组牌 |
 | dbltap | iOS 快速连点：两次都生效，页面不放大 |
+| hostleave | 房主中途关掉页面，牌局继续；房主重开页面用同一个昵称回来，回到原座位 |
 
 机器人出牌带随机性，partner 和 sf 偶尔遇不到要测的牌面，这时会说明没测到，不算失败。
 
@@ -114,6 +128,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 - 两个观战位（房主可以在房间页关闭观战）：
   - 观战的人能看全场手牌、出牌记录和每人的具体张数。
   - 点玩家的名字或座位，可以切换以谁为主视角。
+- 联机改为服务器托管（替代原来的房主浏览器当主机 + PeerJS）：房主掉线牌局照常进行，30 秒后房主交给别人。
 
 ## 用户确认过的规则
 
@@ -174,7 +189,9 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 ## 服务器部署
 
-这一节不写密码和密钥。TURN 密码只存在本机的 `.env.production.local` 和服务器配置里。
+这一节不写密码和密钥。
+
+> **待上线：** 服务器托管版本的代码已完成，但线上服务器还没切换（还是旧的 PeerJS + coturn）。切换步骤：把新的 `deploy/setup.sh` 传到服务器运行 `sudo bash setup.sh game.520guandan.com <邮箱>`，然后运行 `upload.ps1`。切换后删掉这段提示。
 
 ### 服务器和域名
 
@@ -188,19 +205,12 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 | 服务 | 作用 |
 | --- | --- |
-| nginx | 静态网页放在 `/var/www/guandan`；`/signal/` 转发给 PeerJS（127.0.0.1:9000） |
+| nginx | 静态网页放在 `/var/www/guandan`；`/ws/` 转发给游戏服务器（127.0.0.1:9000） |
 | HTTPS | Let's Encrypt 证书，由 certbot 自动续期，当前证书到 2027-01-24 |
-| peerjs | systemd 服务，作为 PeerJS 信令服务器 |
-| coturn | TURN 中转。监听 3478（UDP 和 TCP），中转端口范围 49160 到 49200（UDP），云防火墙也要放行这些端口 |
+| guandan | systemd 服务，游戏服务器：`node /opt/guandan/server.cjs`，系统用户 `guandan`，房间存在 `/var/lib/guandan/rooms/`，日志用 `journalctl -u guandan` 看 |
 
-### 构建配置
-
-构建时的配置写在 `.env.production.local` 里。这个文件已在 .gitignore 中，**不提交**：
-
-- `VITE_SIGNAL=/signal/`
-- `VITE_TURN_URL`：UDP 和 TCP 两个地址，用逗号分隔
-- `VITE_TURN_USER`
-- `VITE_TURN_PASS`
+- 旧的 `peerjs` 和 `coturn` 服务由 setup.sh 停用。云防火墙只需要放行 22、80、443。
+- 不再需要 `.env.production.local`（以前存 TURN 配置）。如果要指定别的服务器地址，可以在里面写 `VITE_SERVER`。
 
 ### 更新线上版本
 
@@ -208,7 +218,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 powershell -ExecutionPolicy Bypass -File deploy\upload.ps1 -Server ubuntu@119.28.55.200
 ```
 
-- 这个脚本会构建、上传，再整体替换网页目录。
+- 这个脚本会构建网页和游戏服务器、上传、重启 `guandan` 服务，再整体替换网页目录。重启时房间先存盘，玩家的页面会自动重连，牌局不丢。
 - 上线后检查一遍：线上 index.html 引用的 `assets/index-*.js` 文件名，要和本地 `dist/assets` 里的一致。
 - 用户用 `! 命令` 自己运行时，也要先刷新 PATH，否则会报找不到 npm。
 - `upload.ps1` 必须保存为 UTF-8 带 BOM。否则 PowerShell 5.1 会读错中文注释，并吞掉后面的代码行。
@@ -216,13 +226,10 @@ powershell -ExecutionPolicy Bypass -File deploy\upload.ps1 -Server ubuntu@119.28
 
 ## 已知问题
 
-- **房主掉线：** 房间运行在房主的浏览器里。
-  - 房主关掉页面，房间就停了。
-  - 房主刷新页面后，会从 localStorage 恢复房间，但观战位会清空，需要重新点观战。
-  - 其他人刷新会自动重连。
+- **按昵称接管：** 知道房间号的人，用一个掉线玩家的昵称进房，就能接管他的座位和手牌（这是为了关掉标签页后还能回来）。朋友之间玩问题不大，没有账号体系前无法根治。
+- **服务器重启时观战位清空：** 观战的人需要重新点观战。
+- **只有一台服务器：** 服务器宕机时所有房间都不能玩，恢复后房间从硬盘恢复。
 - **观战可能被用来报牌：** 观战的人能看到所有人的牌，可以给某位玩家报牌。房主可以在房间页把「观战」关掉。
-- **TURN 账号是公开的：** 账号会被构建进网页，任何人都能看到，只能靠 coturn 限制用量来防滥用。要换密码，得同时改服务器和 `.env.production.local`，再重新上传。
-- **STUN 不保证长期可用：** 用的是小米、B 站、芒果 TV 的公共 STUN，它们都不是正式开放的服务。连不上时，靠自己的 TURN 兜底。
 - **iOS 地址栏：** 在 iOS Safari 里没法隐藏地址栏，只有「添加到主屏幕」后才能全屏。
 - **没有远程备份：** git 没有配置远程仓库，代码只在这台电脑上。
 
@@ -233,5 +240,5 @@ powershell -ExecutionPolicy Bypass -File deploy\upload.ps1 -Server ubuntu@119.28
 1. 把 git 推到一个私有的远程仓库（例如 Gitee 或 GitHub），做个备份。需要用户先建好仓库或提供账号。
 2. ~~把界面测试脚本整理进仓库~~：已完成，见 `e2e/` 和 `npm run e2e`。
 3. ~~房主建房时加「允许观战」开关~~：已完成，默认允许；关闭时已坐在观战位上的人（包括房主）都会被请出去。
-4. 房主掉线时让房间能继续：例如把房间状态同步给其他人，房主掉线后换一个人当主机。或者改成由服务器托管房间。
+4. ~~房主掉线时让房间能继续~~：用户选了「服务器托管」，代码已完成（见「联机方式」），待上线。
 5. 继续根据用户试玩反馈，调整 AI 和手机界面。

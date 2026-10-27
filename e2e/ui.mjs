@@ -21,6 +21,9 @@ async function newPage(contextOptions, label) {
   return page;
 }
 
+/** 房间页上至少有 n 个机器人（在页面里执行） */
+const BOTS_AT_LEAST = (n) => [...document.querySelectorAll('.lobby-seat .tag')].filter((t) => t.textContent.startsWith('机器人')).length >= n;
+
 const clickText = (page, text) =>
   page.evaluate((t) => {
     const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(t) && !x.disabled);
@@ -50,9 +53,11 @@ async function setupBotRoom(page, name) {
   await page.waitForSelector('.lobby');
   await page.waitForFunction(() => !document.querySelector('.banner'), null, { timeout: 15000 });
   await page.evaluate(() => document.querySelector('.lobby-seat.bottom button')?.click());
-  for (let i = 0; i < 3; i++) {
+  // 每一步都要等服务器回复、页面更新后再点下一个，否则会点到同一个座位上
+  await page.waitForSelector('.lobby-seat.me');
+  for (let i = 1; i <= 3; i++) {
     await clickText(page, '设为');
-    await page.waitForTimeout(80);
+    await page.waitForFunction(BOTS_AT_LEAST, i);
   }
   console.log('  座位上的机器人：', (await page.locator('.lobby-seat .tag').allInnerTexts()).filter((t) => t.startsWith('机器人')).join('、'));
   if (process.env.COUNTER) {

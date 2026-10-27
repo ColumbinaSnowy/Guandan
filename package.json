@@ -12,18 +12,22 @@
     "test:watch": "vitest",
     "simulate": "vite-node -c vitest.config.ts scripts/simulate.ts",
     "diagnose": "vite-node -c vitest.config.ts scripts/diagnose.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
-    "e2e": "node e2e/run.mjs"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.server.json",
+    "e2e": "node e2e/run.mjs",
+    "build:server": "esbuild server/cli.ts --bundle --platform=node --target=node18 --format=cjs --outfile=dist-server/server.cjs --external:bufferutil --external:utf-8-validate",
+    "serve": "node dist-server/server.cjs"
   },
   "devDependencies": {
-    "peer": "^1.0.2",
+    "@types/node": "^20.17.6",
+    "@types/ws": "^8.5.13",
+    "esbuild": "^0.21.5",
     "playwright-core": "^1.48.2",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
     "vitest": "^2.1.8"
   },
   "dependencies": {
-    "peerjs": "^1.5.4",
-    "preact": "^10.24.3"
+    "preact": "^10.24.3",
+    "ws": "^8.18.0"
   }
 }

@@ -26,9 +26,10 @@ await clickText(host, '创建房间');
 await host.waitForSelector('.lobby');
 await host.waitForFunction(() => !document.querySelector('.banner'), null, { timeout: 15000 });
 const code = (await host.locator('.room-code b').innerText()).trim();
-for (let i = 0; i < 4; i++) {
+// 每次都等服务器回复、页面更新后再点下一个
+for (let i = 1; i <= 4; i++) {
   await clickText(host, '设为');
-  await host.waitForTimeout(80);
+  await host.waitForFunction((n) => [...document.querySelectorAll('.lobby-seat .tag')].filter((t) => t.textContent.startsWith('机器人')).length >= n, i);
 }
 // 先关掉观战看看，再打开
 await clickText(host, '观战：允许');

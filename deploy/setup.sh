@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
-# 服务器一键安装：网页（nginx + HTTPS）、PeerJS 信令、TURN 中转（coturn）。
-# 适用于 Ubuntu 24.04。在服务器上运行（可以重复运行，会覆盖之前的配置）：
-#   sudo bash setup.sh <域名> <邮箱> <服务器公网IP> <TURN密码>
+# 服务器一键安装：网页（nginx + HTTPS）和游戏服务器（Node.js，由 nginx 把 /ws/ 转发过去）。
+# 适用于 Ubuntu 24.04。在服务器上运行（可以重复运行，会覆盖之前的配置；已有的证书会保留）：
+#   sudo bash setup.sh <域名> <邮箱>
 # 例如：
-#   sudo bash setup.sh game.example.com me@example.com 43.1.2.3 一个长的随机密码
+#   sudo bash setup.sh game.example.com me@example.com
 # 还没有域名时，域名位置填服务器 IP：先用 http://IP 访问，跳过 HTTPS 证书；有了域名再用域名重新运行一次。
+# 装好以后，在自己电脑上运行 deploy\upload.ps1 上传网页和游戏服务器。
 set -euo pipefail
 
-if [ "$#" -ne 4 ]; then
-  echo "用法：sudo bash setup.sh <域名或IP> <邮箱> <服务器公网IP> <TURN密码>" >&2
+if [ "$#" -ne 2 ]; then
+  echo "用法：sudo bash setup.sh <域名或IP> <邮箱>" >&2
   exit 1
 fi
 DOMAIN=$1
 EMAIL=$2
-PUBLIC_IP=$3
-TURN_PASS=$4
 if [[ "$DOMAIN" =~ ^[0-9.]+$ ]]; then
   USE_HTTPS=0
   SERVER_NAME=_
@@ -22,46 +21,73 @@ else
   USE_HTTPS=1
   SERVER_NAME=$DOMAIN
 fi
-TURN_USER=guandan
 SITE_USER=${SUDO_USER:-root}
 WEB_ROOT=/var/www/guandan
+APP_DIR=/opt/guandan
+DATA_DIR=/var/lib/guandan
 
 echo "==> 安装软件"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y nginx certbot python3-certbot-nginx coturn nodejs npm
+apt-get install -y nginx certbot python3-certbot-nginx nodejs
 
 NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]')
-if [ "$NODE_MAJOR" -lt 16 ]; then
-  echo "Node.js 版本太旧（$(node -v)），请使用 Ubuntu 24.04 镜像" >&2
+if [ "$NODE_MAJOR" -lt 18 ]; then
+  echo "Node.js 版本太旧（$(node -v)），需要 18 以上，请使用 Ubuntu 24.04 镜像" >&2
   exit 1
 fi
-npm install -g peer@1.0.2
 
-echo "==> 网页目录：$WEB_ROOT（属于 $SITE_USER，方便直接上传）"
-mkdir -p "$WEB_ROOT"
-chown -R "$SITE_USER":"$SITE_USER" "$WEB_ROOT"
+echo "==> 停用旧版本的 PeerJS 信令和 TURN 中转（现在由游戏服务器直接转发消息，用不到了）"
+for svc in peerjs coturn; do
+  if systemctl list-unit-files "$svc.service" >/dev/null 2>&1; then
+    systemctl disable --now "$svc" 2>/dev/null || true
+  fi
+done
+rm -f /etc/systemd/system/peerjs.service
+
+echo "==> 目录：网页 $WEB_ROOT、程序 $APP_DIR（属于 $SITE_USER，方便直接上传），房间数据 $DATA_DIR"
+mkdir -p "$WEB_ROOT" "$APP_DIR"
+chown -R "$SITE_USER":"$SITE_USER" "$WEB_ROOT" "$APP_DIR"
 if [ ! -f "$WEB_ROOT/index.html" ]; then
   echo '<!doctype html><meta charset="utf-8"><title>掼蛋</title><p>服务器已就绪，等待上传游戏文件。</p>' > "$WEB_ROOT/index.html"
 fi
+# 游戏服务器用单独的系统用户运行，只能写房间数据目录
+id -u guandan >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin guandan
+mkdir -p "$DATA_DIR/rooms"
+chown -R guandan:guandan "$DATA_DIR"
 
-echo "==> PeerJS 信令服务（只监听本机 9000 端口，由 nginx 通过 /signal/ 转发）"
-cat > /etc/systemd/system/peerjs.service <<EOF
+echo "==> 游戏服务器（只监听本机 9000 端口，由 nginx 通过 /ws/ 转发）"
+cat > /etc/systemd/system/guandan.service <<EOF
 [Unit]
-Description=PeerJS signaling server for guandan
+Description=Guandan game server
 After=network.target
 
 [Service]
-ExecStart=$(command -v peerjs) --port 9000 --path / --proxied
+ExecStart=$(command -v node) $APP_DIR/server.cjs
+Environment=PORT=9000 HOST=127.0.0.1 DATA_DIR=$DATA_DIR/rooms
+WorkingDirectory=$DATA_DIR
+User=guandan
 Restart=always
-User=www-data
+RestartSec=2
+# 停止时先发 SIGTERM，程序会保存好房间再退出
+KillSignal=SIGTERM
+TimeoutStopSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$DATA_DIR
 
 [Install]
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable peerjs
-systemctl restart peerjs
+systemctl enable guandan
+if [ -f "$APP_DIR/server.cjs" ]; then
+  systemctl restart guandan
+else
+  echo "    还没有上传游戏服务器，上传后会自动启动"
+fi
 
 echo "==> nginx"
 cat > /etc/nginx/sites-available/guandan <<EOF
@@ -86,8 +112,8 @@ server {
         try_files \$uri \$uri/ /index.html;
     }
 
-    # 信令：转发给本机的 PeerJS（WebSocket）
-    location /signal/ {
+    # 游戏服务器（WebSocket）
+    location /ws/ {
         proxy_pass http://127.0.0.1:9000/;
         proxy_http_version 1.1;
         proxy_set_header Upgrade \$http_upgrade;
@@ -104,49 +130,13 @@ nginx -t
 systemctl reload nginx
 
 if [ "$USE_HTTPS" = 1 ]; then
-  echo "==> HTTPS 证书（Let's Encrypt，自动续期）"
-  certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$EMAIL" --redirect
+  echo "==> HTTPS 证书（Let's Encrypt，自动续期；已有证书时直接重新装上）"
+  certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$EMAIL" --redirect --keep-until-expiring
 else
   echo "==> 还没有域名，跳过 HTTPS 证书"
 fi
 
-echo "==> TURN 中转（coturn）"
-PRIVATE_IP=$(hostname -I | awk '{print $1}')
-cat > /etc/turnserver.conf <<EOF
-listening-port=3478
-fingerprint
-lt-cred-mech
-realm=$DOMAIN
-user=$TURN_USER:$TURN_PASS
-# 云服务器的公网 IP 是映射到内网 IP 上的
-external-ip=$PUBLIC_IP/$PRIVATE_IP
-# 中转用的 UDP 端口范围（防火墙要放行这一段）
-min-port=49160
-max-port=49200
-# 账号写在网页里是公开的，所以限制用量，防止被滥用
-total-quota=40
-user-quota=12
-max-bps=300000
-no-cli
-no-tls
-no-dtls
-no-multicast-peers
-denied-peer-ip=10.0.0.0-10.255.255.255
-denied-peer-ip=172.16.0.0-172.31.255.255
-denied-peer-ip=192.168.0.0-192.168.255.255
-EOF
-if [ -f /etc/default/coturn ]; then
-  sed -i 's/^#\?TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
-fi
-systemctl enable coturn
-systemctl restart coturn
-
 echo
-echo "==> 完成。检查各服务状态："
-systemctl is-active nginx peerjs coturn
-echo
-echo "本地 .env.production.local 请写入："
-echo "VITE_SIGNAL=/signal/"
-echo "VITE_TURN_URL=turn:$PUBLIC_IP:3478,turn:$PUBLIC_IP:3478?transport=tcp"
-echo "VITE_TURN_USER=$TURN_USER"
-echo "VITE_TURN_PASS=$TURN_PASS"
+echo "==> 完成。服务状态："
+systemctl is-active nginx guandan || true
+echo "云服务器防火墙只需要放行 22、80、443；以前给 TURN 开的 3478 和 49160-49200 可以关掉了。"

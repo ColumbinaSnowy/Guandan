@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   GameError,
+  HOST_GRACE_MS,
   HostRoom,
   cardLabel,
   cardValue,
@@ -515,14 +516,88 @@ describe('断线重连', () => {
     expect(() => room.connect('y', '房主')).toThrow('名字');
   });
 
-  it('房主刷新后从保存的数据恢复，其他人标为掉线，牌局继续', () => {
+  it('服务器重启后从保存的数据恢复，所有人先标为掉线，重连后牌局继续', () => {
     const room = midGame();
     const restored = HostRoom.restore(room.serialize(), { rng: createRng(10) });
     expect(handIds(restored.view(HOST))).toEqual(handIds(room.view(HOST)));
-    expect(restored.view(HOST).seats.map((s) => s.connected)).toEqual([true, false, false, false]);
-    for (const [id, name] of [['p1', '甲'], ['p2', '乙'], ['p3', '丙']]) restored.connect(id, name);
+    expect(restored.view(HOST).seats.map((s) => s.connected)).toEqual([false, false, false, false]);
+    for (const [id, name] of [[HOST, '房主'], ['p1', '甲'], ['p2', '乙'], ['p3', '丙']]) restored.connect(id, name);
+    expect(restored.view(HOST).seats.map((s) => s.connected)).toEqual([true, true, true, true]);
+    expect(restored.hostId).toBe(HOST);
     finishRound(restored);
     expect(restored.state.phase).toBe('roundOver');
+  });
+});
+
+describe('房主掉线', () => {
+  /** 可以拨动的时钟 */
+  function clockRoom() {
+    let t = 1_000_000;
+    const room = humanRoom(71, { now: () => t });
+    return { room, advance: (ms: number) => (t += ms) };
+  }
+
+  it('掉线 30 秒内不换房主（刷新页面很快回来）', () => {
+    const { room, advance } = clockRoom();
+    room.disconnect(HOST);
+    advance(HOST_GRACE_MS - 1);
+    room.tick();
+    expect(room.hostId).toBe(HOST);
+    room.connect(HOST, '房主');
+    advance(HOST_GRACE_MS * 2);
+    room.tick();
+    expect(room.hostId).toBe(HOST);
+  });
+
+  it('掉线超过 30 秒，房主交给在线的入座玩家，优先于观战的人；新房主能开始游戏', () => {
+    const { room, advance } = clockRoom();
+    room.connect('w1', '观众');
+    room.handle(HOST, { t: 'stand' });
+    room.handle(HOST, { t: 'setBot', seat: 0, bot: true });
+    room.disconnect(HOST);
+    advance(HOST_GRACE_MS);
+    expect(room.tick()).toBe(true);
+    expect(room.hostId).toBe('p1');
+    expect(room.view('p1').you.isHost).toBe(true);
+    expect(room.view(HOST).you.isHost).toBe(false);
+    for (const id of ['p2', 'p3']) room.handle(id, { t: 'ready', ready: true });
+    room.handle('p1', { t: 'start' });
+    expect(room.state.phase).toBe('playing');
+  });
+
+  it('房主关掉标签页再打开（换了 playerId），用同一个名字回来仍是房主', () => {
+    const { room } = clockRoom();
+    room.disconnect(HOST);
+    room.connect('host-new-tab', '房主');
+    expect(room.hostId).toBe('host-new-tab');
+    expect(room.seatOf('host-new-tab')).toBe(0);
+    expect(room.view('host-new-tab').you.isHost).toBe(true);
+  });
+
+  it('没有人在线时房主不变', () => {
+    const { room, advance } = clockRoom();
+    for (const id of [HOST, 'p1', 'p2', 'p3']) room.disconnect(id);
+    advance(HOST_GRACE_MS * 10);
+    expect(room.tick()).toBe(false);
+    expect(room.hostId).toBe(HOST);
+  });
+
+  it('牌局中房主掉线，轮到他时照常超时自动出牌，其他人继续打', () => {
+    const { room, advance } = clockRoom();
+    nextRound(room);
+    room.disconnect(HOST);
+    let guard = 0;
+    while (room.state.phase === 'playing' && guard++ < 2000) {
+      const r = room.state.round!;
+      const o = room.state.seats[r.turn] as { playerId: string };
+      if (o.playerId === HOST || r.phase !== 'playing') {
+        advance(31_000);
+        room.tick();
+      } else {
+        room.handle(o.playerId, chooseBotMove(r, r.turn));
+      }
+    }
+    expect(room.state.phase).toBe('roundOver');
   });
 });
 
@@ -552,6 +627,27 @@ describe('消息校验', () => {
     expect(parseClientMessage({ t: 'play', cardIds: [1], choice: { type: 'cheat', rank: 1 } })).toBeNull();
     expect(parseClientMessage({ t: 'settings', turnSeconds: -1 })).toBeNull();
     expect(parseClientMessage({ t: 'hack' })).toBeNull();
+    // 握手：房间号必须是 6 位数字，playerId 只能是字母数字
+    expect(parseClientMessage({ t: 'hello', playerId: 'abcdefgh12', name: '甲', code: '12345' })).toBeNull();
+    expect(parseClientMessage({ t: 'hello', playerId: 'a b<script>', name: '甲', code: '123456' })).toBeNull();
+    expect(parseClientMessage({ t: 'create', playerId: 'abcdefgh12', name: '甲', botDelayMs: -5 })).toBeNull();
+    expect(parseClientMessage({ t: 'create', playerId: 'abcdefgh12', name: '甲', turnSeconds: 1000 })).toBeNull();
+  });
+
+  it('握手消息', () => {
+    expect(parseClientMessage({ t: 'hello', playerId: 'abcdefgh12', name: '甲', code: '123456' })).toEqual({
+      t: 'hello',
+      playerId: 'abcdefgh12',
+      name: '甲',
+      code: '123456',
+    });
+    expect(parseClientMessage({ t: 'create', playerId: 'abcdefgh12', name: '甲', turnSeconds: 0, botDelayMs: 40, extra: 1 })).toEqual({
+      t: 'create',
+      playerId: 'abcdefgh12',
+      name: '甲',
+      turnSeconds: 0,
+      botDelayMs: 40,
+    });
   });
 
   it('合法消息原样解析', () => {

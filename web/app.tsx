@@ -1,29 +1,18 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { HostRoom } from '../src';
 import { Home } from './components/Home';
 import { Lobby } from './components/Lobby';
 import { Table } from './components/Table';
-import { loadNetConfig } from './config';
+import { serverUrl } from './config';
 import { useForceUpdate } from './hooks';
 import { ViewportContext, useViewportState, type Viewport } from './orientation';
-import { createClientSession, createHostSession, type GameSession, type SessionListener } from './session';
-import {
-  HOST_KEY_PREFIX,
-  local,
-  newRoomCode,
-  saveName,
-  savedHostedRooms,
-  savedName,
-  storageGet,
-  storageSet,
-  tabPlayerId,
-} from './storage';
+import { createSession, type GameSession, type SessionListener, type SessionTarget } from './session';
+import { lastRoom, saveLastRoom, saveName, savedName } from './storage';
 import { Toasts, toast } from './toast';
 
-const net = loadNetConfig();
+const SERVER = serverUrl();
 const params = new URLSearchParams(location.search);
-/** 机器人每步的间隔：默认随机 0.8 ~ 2 秒，可用 ?botDelay=100 固定并调快（测试用） */
+/** 机器人每步的间隔：默认随机 0.8 ~ 2 秒，可用 ?botDelay=100 固定并调快（测试用，只有开发服务器认） */
 const BOT_DELAY_MS = Number(params.get('botDelay')) || null;
 /** 新建房间时的出牌时限，可用 ?turn=60 修改（房间里房主也可以改） */
 const TURN_SECONDS = params.has('turn') ? Number(params.get('turn')) : undefined;
@@ -50,6 +39,7 @@ export function App() {
   const leave = () => {
     sessionRef.current?.leave();
     sessionRef.current = null;
+    saveLastRoom(null);
     history.replaceState(null, '', location.pathname + location.search);
     force();
   };
@@ -66,42 +56,31 @@ export function App() {
     [],
   );
 
-  const start = (s: GameSession) => {
+  const start = (target: SessionTarget) => {
+    saveName(target.name);
     sessionRef.current?.leave();
-    sessionRef.current = s;
+    sessionRef.current = createSession(SERVER, target, listener);
     setHomeError('');
     force();
   };
 
-  const host = (room: HostRoom, fresh: boolean) =>
-    start(createHostSession(room, fresh, net, listener, { botDelayMs: BOT_DELAY_MS }));
+  const join = (code: string, name: string) => start({ kind: 'join', code, name });
 
-  const join = (code: string, name: string) => {
-    saveName(name);
-    start(createClientSession(code, name, net, listener));
-  };
-
-  const resume = (code: string) => {
-    const json = storageGet(local, HOST_KEY_PREFIX + code);
-    if (json) host(HostRoom.restore(json), false);
-  };
-
-  // 刷新页面后自动回到房间
+  // 刷新页面后自动回到房间（以前的地址是 #host= 或 #join=，也认）
   useEffect(() => {
     const hash = new URLSearchParams(location.hash.slice(1));
-    const hostCode = hash.get('host');
-    const joinCode = hash.get('join');
-    if (hostCode && storageGet(local, HOST_KEY_PREFIX + hostCode)) resume(hostCode);
-    else if (joinCode && savedName()) join(joinCode, savedName());
+    const code = hash.get('room') ?? hash.get('join') ?? hash.get('host');
+    if (code && /^\d{6}$/.test(code) && savedName()) join(code, savedName());
   }, []);
 
   const s = sessionRef.current;
   const snap = s?.snapshot();
 
-  // 地址栏记住当前房间，刷新后能回来
+  // 地址栏和本地存储记住当前房间，刷新或重新打开后能回来
   useEffect(() => {
-    if (!s) return;
-    const want = `#${s.isHost ? 'host' : 'join'}=${s.code}`;
+    if (!s?.code) return;
+    saveLastRoom(s.code);
+    const want = `#room=${s.code}`;
     if (location.hash !== want) history.replaceState(null, '', location.pathname + location.search + want);
   });
 
@@ -111,16 +90,12 @@ export function App() {
       <Home
         initialName={savedName()}
         error={homeError}
-        savedRooms={savedHostedRooms()}
-        net={net}
-        onCreate={(name) => {
-          saveName(name);
-          host(HostRoom.create(newRoomCode(), tabPlayerId(), name, { turnSeconds: TURN_SECONDS }), true);
-        }}
+        lastRoom={lastRoom()}
+        server={SERVER}
+        onCreate={(name) => start({ kind: 'create', name, turnSeconds: TURN_SECONDS, botDelayMs: BOT_DELAY_MS ?? undefined })}
         onJoin={join}
-        onResume={resume}
-        onForget={(code) => {
-          storageSet(local, HOST_KEY_PREFIX + code, null);
+        onForget={() => {
+          saveLastRoom(null);
           force();
         }}
       />

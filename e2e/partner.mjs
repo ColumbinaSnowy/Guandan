@@ -17,7 +17,12 @@ await clickText('创建房间');
 await page.waitForSelector('.lobby');
 await page.waitForFunction(() => !document.querySelector('.banner'));
 await page.evaluate(() => document.querySelector('.lobby-seat.bottom button')?.click());
-for (let i = 0; i < 3; i++) { await clickText('设为'); await page.waitForTimeout(60); }
+// 每次都等服务器回复、页面更新后再点下一个
+await page.waitForSelector('.lobby-seat.me');
+for (let i = 1; i <= 3; i++) {
+  await clickText('设为');
+  await page.waitForFunction((n) => [...document.querySelectorAll('.lobby-seat .tag')].filter((t) => t.textContent.startsWith('机器人')).length >= n, i);
+}
 await clickText('开始');
 
 let found = false;

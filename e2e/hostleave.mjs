@@ -64,7 +64,7 @@ await friend.fill('input[placeholder="6 位房间号"]', code);
 await clickText(friend, '加入');
 await friend.waitForSelector('.lobby');
 await friend.evaluate(() => [...document.querySelectorAll('.lobby-seat')].find((el) => el.querySelector('.seat-no')?.textContent === '座位3')?.querySelector('button')?.click());
-await friend.waitForTimeout(200);
+await friend.waitForSelector('.lobby-seat.me');
 await clickText(friend, '准备');
 // 每次都等服务器回复、页面更新后再点下一个
 for (let i = 1; i <= 2; i++) {

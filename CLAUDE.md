@@ -98,6 +98,8 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | dbltap | iOS 快速连点：两次都生效，页面不放大 |
 | hostleave | 房主中途关掉页面，牌局继续；房主重开页面用同一个昵称回来，回到原座位 |
 
+测线上：直接运行单个脚本并设 `ORIGIN`，例如 `$env:ORIGIN='https://game.520guandan.com'; node e2e/hostleave.mjs`（ui.mjs 还要设 `BASE` 和 `MODE`）。线上不认 `?botDelay`，机器人按正常速度出牌，会慢一些；测试建的房间 2 小时没人后自动解散。
+
 机器人出牌带随机性，partner 和 sf 偶尔遇不到要测的牌面，这时会说明没测到，不算失败。
 
 ### 每次改完
@@ -191,7 +193,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 这一节不写密码和密钥。
 
-> **待上线：** 服务器托管版本的代码已完成，但线上服务器还没切换（还是旧的 PeerJS + coturn）。切换步骤：把新的 `deploy/setup.sh` 传到服务器运行 `sudo bash setup.sh game.520guandan.com <邮箱>`，然后运行 `upload.ps1`。切换后删掉这段提示。
+2026-10-28 已切换到服务器托管（`setup.sh` 重新运行过，旧的 peerjs、coturn 已停用）。以后改了 `setup.sh` 要重新执行：把它 scp 到服务器，运行 `sudo bash /tmp/setup.sh game.520guandan.com <邮箱> </dev/null`。
 
 ### 服务器和域名
 
@@ -240,5 +242,5 @@ powershell -ExecutionPolicy Bypass -File deploy\upload.ps1 -Server ubuntu@119.28
 1. 把 git 推到一个私有的远程仓库（例如 Gitee 或 GitHub），做个备份。需要用户先建好仓库或提供账号。
 2. ~~把界面测试脚本整理进仓库~~：已完成，见 `e2e/` 和 `npm run e2e`。
 3. ~~房主建房时加「允许观战」开关~~：已完成，默认允许；关闭时已坐在观战位上的人（包括房主）都会被请出去。
-4. ~~房主掉线时让房间能继续~~：用户选了「服务器托管」，代码已完成（见「联机方式」），待上线。
+4. ~~房主掉线时让房间能继续~~：用户选了「服务器托管」，2026-10-28 已上线（见「联机方式」）。
 5. 继续根据用户试玩反馈，调整 AI 和手机界面。

@@ -221,6 +221,17 @@ async function desktop() {
     console.log(`  解锁后组数：${groups} → ${await page.locator('.group-label').count()}`);
   }
 
+  // 记下打牌过程中出现过的出牌特效（机器人出什么牌是随机的，没出现不算失败）
+  await page.evaluate(() => {
+    window.__fx = {};
+    new MutationObserver((list) => {
+      for (const m of list) for (const n of m.addedNodes) {
+        const kind = n.classList?.contains('fx-layer') && [...n.classList].find((c) => c.endsWith('-layer') && c !== 'fx-layer');
+        if (kind) window.__fx[kind] = (window.__fx[kind] ?? 0) + 1;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
   for (let n = 1; n <= ROUNDS; n++) {
     let shot = false;
     const start = Date.now();
@@ -261,6 +272,9 @@ async function desktop() {
       console.log(`  第${n + 1}局开局提示：`, await page.locator('.toast').allInnerTexts());
     }
   }
+  const fx = await page.evaluate(() => window.__fx);
+  console.log(`  打牌过程中出现的出牌特效：${Object.entries(fx).map(([k, v]) => `${k.slice(3, -6)} ${v} 次`).join('，') || '没有'}`);
+  check((await page.locator('.fx-layer').count()) === 0, '牌局结束后没有残留的特效');
 }
 
 // ---------- 手机模拟 ----------

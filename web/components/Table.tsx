@@ -39,6 +39,7 @@ import { session, storageGet, storageSet } from '../storage';
 import { toast } from '../toast';
 import { CardRow, CardView, SUIT_SYMBOLS } from './Card';
 import { Hand, groupTitle } from './Hand';
+import { EFFECT_MS, PlayEffect, SHAKES, effectFor, type PlayEffectData, type Point } from './PlayEffect';
 import { Settlement } from './Settlement';
 
 /** 相对自己的位置：下家在右，对家在上，上家在左 */
@@ -51,6 +52,9 @@ const MENU_H = 130;
 
 /** 从记录里挑出值得弹提示的事件 */
 const TOAST_EVENTS = /接风|出完了|掉线|重新连接|超时|抗贡/;
+
+/** 系统设置了「减少动态效果」时不播出牌特效 */
+const prefersReducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 interface TableProps {
   view: PlayerView;
@@ -93,6 +97,8 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [menu, setMenu] = useState<{ group: LockGroup; x: number; y: number } | null>(null);
   const [overlay, setOverlay] = useState<TransferOverlay | null>(null);
+  const [effect, setEffect] = useState<PlayEffectData | null>(null);
+  const feltRef = useRef<HTMLDivElement>(null);
 
   const saveArrangement = (arr: Arrangement) => {
     setArrangement(arr);
@@ -149,6 +155,46 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
     setHintIndex(0);
     setChoice(null);
   }, [tableKey]);
+
+  // 出牌特效：桌上出现新的一手牌时播放（刚打开页面时桌上已有的牌不播）
+  const playKey = round.table ? `${view.roundNo}:${round.table.seat}:${round.table.pattern.cards.map((c) => c.id).join(',')}` : '';
+  const lastPlay = useRef<{ key: string; seat: Seat | null }>({ key: playKey, seat: round.table?.seat ?? null });
+  useEffect(() => {
+    const prev = lastPlay.current;
+    lastPlay.current = { key: playKey, seat: round.table?.seat ?? null };
+    if (!playKey || playKey === prev.key || !round.table) return;
+    const kind = effectFor(round.table.pattern);
+    const felt = feltRef.current;
+    if (!kind || !felt || prefersReducedMotion()) return;
+    const box = felt.getBoundingClientRect();
+    const center = (el: Element | null): Point | null => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top };
+    };
+    const zone = (seat: Seat) => center(felt.querySelector(`.play-zone.${rel(seat)} .played`));
+    const bomber = round.table.seat;
+    // 出牌的人那一侧：别人从座位面板飞出，自己从牌桌底边中间
+    const from =
+      rel(bomber) === 'bottom' ? { x: box.width / 2, y: box.height } : (center(felt.querySelector(`.seat-panel.${rel(bomber)}`)) ?? { x: box.width / 2, y: 0 });
+    const own = zone(bomber) ?? { x: box.width / 2, y: box.height / 2 };
+    // 炸弹打在被压的那手牌上（同一轮里上一手牌的主人），首出的炸弹落在自己的牌上
+    const isBomb = SHAKES[kind] !== undefined;
+    const beaten = isBomb && prev.seat !== null && prev.seat !== bomber ? zone(prev.seat) : null;
+    const id = Date.now();
+    setEffect({
+      id,
+      kind,
+      from,
+      to: beaten ?? own,
+      width: box.width,
+      height: box.height,
+      unit: smallH,
+      size: round.table.pattern.cards.length,
+    });
+    // 播完移除；不在桌面变化时取消，新一轮清空桌面时特效也要播完
+    window.setTimeout(() => setEffect((e) => (e?.id === id ? null : e)), EFFECT_MS[kind]);
+  }, [playKey]);
 
   // 新的记录 → 轻提示
   const lastSeq = useRef(view.logSeq);
@@ -309,7 +355,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
       <TopBar view={view} onLeave={onLeave} />
       {banner && <div class="banner">{banner}</div>}
 
-      <div class="felt">
+      <div class={`felt${effect && SHAKES[effect.kind] ? ` fx-shake-${SHAKES[effect.kind]}` : ''}`} ref={feltRef}>
         {(['top', 'left', 'right'] as const).map((pos) => (
           <SeatPanel
             key={pos}
@@ -326,6 +372,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
           <PlayZone key={pos} pos={pos} seat={seatAt(pos)} level={level} size={smallH} />
         ))}
         {overlay && <TransferAnimation overlay={overlay} view={view} size={smallH} />}
+        {effect && <PlayEffect effect={effect} />}
       </div>
 
       <div class={`my-bar${myTurn || returning || tributing ? ' my-turn' : ''}${spectate ? ' watching' : ''}`}>

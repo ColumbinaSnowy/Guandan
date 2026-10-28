@@ -31,7 +31,8 @@ web/                 Preact 界面（Vite 的 root），tsconfig.web.json 单独
   app.tsx            入口：建房、加入、刷新后自动回到房间（地址栏 #room=）；地址参数 ?botDelay= ?turn= ?server=
   session.ts         连到服务器上的一个房间：建房成功后再重连就按房间号进房
   net.ts / config.ts WebSocket 连接（断线自动重连、心跳超时）；服务器地址默认是同域名的 /ws/
-  components/        Home、Lobby（房间页）、Table（牌桌）、Hand（手牌）、Card、Settlement（结算）
+  components/        Home、Lobby（房间页）、Table（牌桌）、Hand（手牌）、Card、Settlement（结算）、PlayEffect（出牌特效）
+  fx.html / fx.tsx   开发用的出牌特效预览页：npm run dev 后打开 /fx.html（不进正式构建）
   styles.css         「茶馆牌桌」风格：木桌台呢、米白纸牌、朱红印章；.compact 是手机布局
   public/            PWA 图标和 manifest（iPhone 只认 PNG 图标）
 tests/               Vitest 单元测试（引擎、房间、协议、AI、提示；tests/server 真的起服务器、用 WebSocket 连）
@@ -131,6 +132,11 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
   - 观战的人能看全场手牌、出牌记录和每人的具体张数。
   - 点玩家的名字或座位，可以切换以谁为主视角。
 - 联机改为服务器托管（替代原来的房主浏览器当主机 + PeerJS）：房主掉线牌局照常进行，30 秒后房主交给别人。
+- 解锁按钮跟着选中的牌走：选中一组锁定的牌只解锁这一组，没选时全部解锁。
+- 出牌特效（`PlayEffect.tsx`，纯 CSS/SVG）：
+  - 炸弹从出牌的人那边飞出，打在被压的那手牌上（首出时落在自己的牌上），并震动牌桌：4 张是炮弹，5 张是 C4（倒数 3 2 1），6 张以上是洲际导弹（张数越多越大）。
+  - 四王：牌桌正中蘑菇云加「天王炸」印章。同花顺：闪电。顺子：波浪。三连对：流星。钢板：钢板砸下来。
+  - 单张、对子、三张、三带二没有特效。系统开了「减少动态效果」时不播。
 
 ## 用户确认过的规则
 

@@ -39,6 +39,7 @@ import { session, storageGet, storageSet } from '../storage';
 import { toast } from '../toast';
 import { CardRow, CardView, SUIT_SYMBOLS } from './Card';
 import { Hand, groupTitle } from './Hand';
+import { AvatarBadge } from './Avatar';
 import { EFFECT_MS, PlayEffect, SHAKES, effectFor, type PlayEffectData, type Point } from './PlayEffect';
 import { Settlement } from './Settlement';
 
@@ -744,7 +745,7 @@ function SeatPanel({ pos, seat, view, remaining, showCount, onClick }: SeatPanel
       onClick={onClick}
       title={onClick ? `切换到 ${seat.name} 的视角` : undefined}
     >
-      <div class="avatar">{seat.name.slice(0, 1) || '?'}</div>
+      <AvatarBadge avatar={seat.avatar} name={seat.kind === 'bot' ? '机' : seat.name} />
       <div class="seat-info">
         <div class="seat-name">
           <span class="name-text">{seat.name}</span>
@@ -763,6 +764,7 @@ function MyInfo({ seat, view, remaining }: { seat: SeatView | null; view: Player
   const active = isActive(view, seat.seat);
   return (
     <div class={`my-info team${seat.seat % 2}${active ? ' active' : ''}`}>
+      <AvatarBadge avatar={seat.avatar} name={seat.name} class="avatar mini" />
       <span class="seat-name">{seat.name}</span>
       <SeatStatus seat={seat} view={view} mine />
       {active && remaining !== null && <Countdown seconds={remaining} />}

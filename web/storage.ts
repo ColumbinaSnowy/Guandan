@@ -1,3 +1,5 @@
+import { AVATARS, isAvatar, type AvatarId } from '../src/game/avatars';
+
 /** 本地存储（隐私模式下可能不可用，全部容错） */
 
 export const local = () => localStorage;
@@ -39,6 +41,16 @@ export function saveName(name: string): void {
   storageSet(session, 'guandan:name', name);
   storageSet(local, 'guandan:name', name);
 }
+
+/** 选的头像：没选过时随机给一个并记住（玩家在首页和房间里都可以换） */
+export function savedAvatar(): AvatarId {
+  const saved = storageGet(local, 'guandan:avatar');
+  if (isAvatar(saved)) return saved;
+  const picked = AVATARS[Math.floor(Math.random() * AVATARS.length)];
+  saveAvatar(picked);
+  return picked;
+}
+export const saveAvatar = (id: AvatarId) => storageSet(local, 'guandan:avatar', id);
 
 /** 上次在哪个房间（关掉标签页再打开时，首页提示回去） */
 export const lastRoom = () => storageGet(local, 'guandan:lastRoom');

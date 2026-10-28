@@ -4,15 +4,17 @@ import type { PatternType } from '../patterns';
 import type { MatchState, RoundSettlement } from '../round';
 import type { CardTransfer } from '../tribute';
 import type { Difficulty } from './ai/strategy';
+import { isAvatar, type AvatarId } from './avatars';
 import type { HistoryEntry, RoundState, SeatAction, TablePlay } from './flow';
 
 /** 客户端 → 服务器（hello 和 create 是连上后的第一条消息，其余交给房间处理） */
 export type ClientMessage =
-  | { t: 'hello'; playerId: string; name: string; code: string }
+  | { t: 'hello'; playerId: string; name: string; code: string; avatar?: AvatarId }
   | {
       t: 'create';
       playerId: string;
       name: string;
+      avatar?: AvatarId;
       turnSeconds?: number;
       /** 机器人每步固定等多久（测试用，服务器允许时才生效） */
       botDelayMs?: number;
@@ -23,6 +25,7 @@ export type ClientMessage =
   | { t: 'ready'; ready: boolean }
   | { t: 'setBot'; seat: Seat; bot: boolean; difficulty?: Difficulty }
   | { t: 'tribute'; cardId: number }
+  | { t: 'avatar'; avatar: AvatarId }
   | { t: 'watch'; slot: number }
   | { t: 'unwatch' }
   | { t: 'start' }
@@ -53,6 +56,8 @@ export interface SeatView {
   readonly seat: Seat;
   readonly kind: 'empty' | 'human' | 'bot';
   readonly name: string;
+  /** 真人选的头像；机器人、空位、没选过为 null */
+  readonly avatar: AvatarId | null;
   readonly isHost: boolean;
   /** 机器人的难度；不是机器人为 null */
   readonly difficulty: Difficulty | null;
@@ -91,6 +96,7 @@ export interface RoundView {
 /** 观战位上的人 */
 export interface WatcherView {
   readonly name: string;
+  readonly avatar: AvatarId | null;
   readonly connected: boolean;
 }
 
@@ -107,6 +113,7 @@ export interface PlayerView {
   readonly you: {
     readonly playerId: string;
     readonly name: string;
+    readonly avatar: AvatarId | null;
     readonly seat: Seat | null;
     readonly isHost: boolean;
     /** 你坐在第几个观战位（0、1）；没有为 null */
@@ -149,12 +156,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   const m = raw as Record<string, unknown>;
   switch (m.t) {
     case 'hello':
-      return isPlayerId(m.playerId) && typeof m.name === 'string' && isRoomCode(m.code)
-        ? { t: 'hello', playerId: m.playerId, name: m.name.slice(0, 32), code: m.code }
-        : null;
+      if (!isPlayerId(m.playerId) || typeof m.name !== 'string' || !isRoomCode(m.code)) return null;
+      // 头像不认识（例如旧版本或乱填）就当没选，不拒绝进房
+      return { t: 'hello', playerId: m.playerId, name: m.name.slice(0, 32), code: m.code, ...(isAvatar(m.avatar) ? { avatar: m.avatar } : {}) };
     case 'create': {
       if (!isPlayerId(m.playerId) || typeof m.name !== 'string') return null;
       const msg: Extract<ClientMessage, { t: 'create' }> = { t: 'create', playerId: m.playerId, name: m.name.slice(0, 32) };
+      if (isAvatar(m.avatar)) msg.avatar = m.avatar;
       if (m.turnSeconds !== undefined) {
         if (!isInt(m.turnSeconds) || m.turnSeconds < 0 || m.turnSeconds > 300) return null;
         msg.turnSeconds = m.turnSeconds;
@@ -182,6 +190,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case 'tribute':
       return isInt(m.cardId) ? { t: 'tribute', cardId: m.cardId } : null;
+    case 'avatar':
+      return isAvatar(m.avatar) ? { t: 'avatar', avatar: m.avatar } : null;
     case 'watch':
       return m.slot === 0 || m.slot === 1 ? { t: 'watch', slot: m.slot } : null;
     case 'unwatch':

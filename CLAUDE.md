@@ -67,7 +67,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | 命令 | 作用 |
 | --- | --- |
 | `npm run dev` | 本地开发：网页和游戏服务器都在 http://localhost:5173（WebSocket 是 /ws/） |
-| `npm test` | 运行全部单元测试（目前 248 个，全部通过） |
+| `npm test` | 运行全部单元测试（目前 252 个，全部通过） |
 | `npm run typecheck` | 分别检查引擎（tsconfig.json）、界面（tsconfig.web.json）、服务器（tsconfig.server.json） |
 | `npm run simulate` | 机器人对打多局，看胜率和各难度表现 |
 | `npm run build` | 网页构建到 dist/ |
@@ -140,6 +140,9 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
   - 炸弹从出牌的人那边飞出，打在被压的那手牌上（首出时落在自己的牌上），并震动牌桌：4 张是炮弹，5 张是 C4（倒数 3 2 1），6 张以上是洲际导弹（张数越多越大）。
   - 四王：牌桌正中蘑菇云加「天王炸」印章。同花顺：闪电。顺子：波浪。三连对：流星。钢板：钢板砸下来。
   - 单张、对子、三张、三带二没有特效。系统开了「减少动态效果」时不播。
+- 头像（`Avatar.tsx`，内联 SVG）：写实风 r1-r5（老先生、姑娘、小伙子、阿姨、大叔），卡通风 c1-c5（熊猫、橘猫、双马尾、棒球帽、蛋仔）。
+  - 首页选，存在 localStorage（第一次随机给一个）；房间页右上角「换头像」随时换，进房和重连时带上。
+  - 编号定义在 `src/game/avatars.ts`，服务器只认这 10 个；不认识的头像在进房消息里忽略、换头像消息直接丢弃。机器人没有头像，显示「机」。
 
 ## 用户确认过的规则
 

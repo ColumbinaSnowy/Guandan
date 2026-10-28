@@ -4,6 +4,7 @@ import { DEFAULT_RULES, type RuleConfig } from '../rules';
 import { currentLevel, newMatch, settleRound, type MatchState, type RoundSettlement } from '../round';
 import { decideMove, decideReturn, decideTribute, type Difficulty } from './ai/strategy';
 import { botViewOf } from './ai/view';
+import type { AvatarId } from './avatars';
 import { easyDecision, smallestSingle, type BotDecision } from './bot';
 import { PLACE_NAMES, describePattern } from './describe';
 import { GameError, createRound, passTurn, payTribute, playCards, returnTribute, type RoundState } from './flow';
@@ -13,6 +14,8 @@ export interface PlayerInfo {
   id: string;
   name: string;
   connected: boolean;
+  /** 选的头像；没选过时没有 */
+  avatar?: AvatarId;
   /** 什么时候掉线的（毫秒时间戳）；在线时没有 */
   offlineSince?: number;
 }
@@ -170,11 +173,16 @@ export class HostRoom {
    * 玩家连上来（hello）。同一个 playerId 视为重连；
    * 换了 playerId（例如关掉标签页再打开）但名字和一个掉线的玩家相同，也视为重连并接管他的座位和手牌。
    */
-  connect(playerId: string, name: string): string {
+  connect(playerId: string, name: string, avatar?: AvatarId): string {
     const d = this.data;
     const clean = cleanName(name);
     const known = d.players.find((p) => p.id === playerId);
+    // 重连时带来的头像以这次为准（可能在首页换过）
+    const withAvatar = (p: PlayerInfo) => {
+      if (avatar) p.avatar = avatar;
+    };
     if (known) {
+      withAvatar(known);
       if (!known.connected) this.log(`${known.name} 重新连接`);
       known.connected = true;
       delete known.offlineSince;
@@ -183,6 +191,7 @@ export class HostRoom {
     const offline = d.players.find((p) => p.name === clean && !p.connected);
     if (offline) {
       this.rebind(offline.id, playerId);
+      withAvatar(offline);
       offline.connected = true;
       delete offline.offlineSince;
       this.log(`${clean} 重新连接`);
@@ -190,7 +199,7 @@ export class HostRoom {
     }
     if (d.players.some((p) => p.name === clean)) throw new GameError('这个名字已经有人用了，换一个吧');
     if (d.players.length >= MAX_PLAYERS) throw new GameError('房间人数已满');
-    d.players.push({ id: playerId, name: clean, connected: true });
+    d.players.push({ id: playerId, name: clean, connected: true, ...(avatar ? { avatar } : {}) });
     this.log(`${clean} 进入房间`);
     return playerId;
   }
@@ -219,6 +228,9 @@ export class HostRoom {
       case 'hello':
       case 'create':
       case 'ping':
+        return;
+      case 'avatar':
+        player.avatar = msg.avatar;
         return;
       case 'watch': {
         if (!d.settings.allowWatch) throw new GameError('房主关闭了观战');
@@ -404,6 +416,7 @@ export class HostRoom {
         seat,
         kind: o ? o.kind : 'empty',
         name: o ? this.seatName(seat) : '',
+        avatar: human?.avatar ?? null,
         isHost: o?.kind === 'human' && o.playerId === d.hostId,
         difficulty: o?.kind === 'bot' ? o.difficulty : null,
         connected: o?.kind === 'bot' || !!human?.connected,
@@ -415,10 +428,10 @@ export class HostRoom {
     });
     return {
       code: d.code,
-      you: { playerId, name: me?.name ?? '', seat: mySeat, isHost: playerId === d.hostId, watchSlot },
+      you: { playerId, name: me?.name ?? '', avatar: me?.avatar ?? null, seat: mySeat, isHost: playerId === d.hostId, watchSlot },
       watchers: d.watchers.map((id) => {
         const p = id ? d.players.find((x) => x.id === id) : undefined;
-        return p ? { name: p.name, connected: p.connected } : null;
+        return p ? { name: p.name, avatar: p.avatar ?? null, connected: p.connected } : null;
       }),
       // 全场手牌和出牌记录只发给观战位上的人
       spectate:

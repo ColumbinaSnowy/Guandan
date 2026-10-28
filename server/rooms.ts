@@ -78,6 +78,7 @@ export class RoomManager {
       if (this.rooms.size >= (this.options.maxRooms ?? 1000)) throw new GameError('服务器上的房间太多了，请稍后再试');
       const code = this.newCode();
       const room = HostRoom.create(code, msg.playerId, msg.name, { turnSeconds: msg.turnSeconds });
+      if (msg.avatar) room.handle(msg.playerId, { t: 'avatar', avatar: msg.avatar });
       const delay = this.options.allowBotDelay && msg.botDelayMs !== undefined ? msg.botDelayMs : null;
       entry = this.entry(room, delay);
       this.rooms.set(code, entry);
@@ -87,7 +88,7 @@ export class RoomManager {
       const found = this.rooms.get(msg.code);
       if (!found) throw new GameError(`房间 ${msg.code} 不存在，可能已经解散了`);
       entry = found;
-      playerId = entry.room.connect(msg.playerId, msg.name);
+      playerId = entry.room.connect(msg.playerId, msg.name, msg.avatar);
     }
     // 同一个人的旧连接（例如在另一个标签页、或者断线前的连接）作废
     const old = entry.conns.get(playerId);

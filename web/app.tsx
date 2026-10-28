@@ -7,7 +7,7 @@ import { serverUrl } from './config';
 import { useForceUpdate } from './hooks';
 import { ViewportContext, useViewportState, type Viewport } from './orientation';
 import { createSession, type GameSession, type SessionListener, type SessionTarget } from './session';
-import { lastRoom, saveLastRoom, saveName, savedName } from './storage';
+import { lastRoom, saveAvatar, saveLastRoom, saveName, savedAvatar, savedName } from './storage';
 import { Toasts, toast } from './toast';
 
 const SERVER = serverUrl();
@@ -64,7 +64,7 @@ export function App() {
     force();
   };
 
-  const join = (code: string, name: string) => start({ kind: 'join', code, name });
+  const join = (code: string, name: string) => start({ kind: 'join', code, name, avatar: savedAvatar() });
 
   // 刷新页面后自动回到房间（以前的地址是 #host= 或 #join=，也认）
   useEffect(() => {
@@ -92,7 +92,9 @@ export function App() {
         error={homeError}
         lastRoom={lastRoom()}
         server={SERVER}
-        onCreate={(name) => start({ kind: 'create', name, turnSeconds: TURN_SECONDS, botDelayMs: BOT_DELAY_MS ?? undefined })}
+        initialAvatar={savedAvatar()}
+        onAvatar={saveAvatar}
+        onCreate={(name) => start({ kind: 'create', name, avatar: savedAvatar(), turnSeconds: TURN_SECONDS, botDelayMs: BOT_DELAY_MS ?? undefined })}
         onJoin={join}
         onForget={() => {
           saveLastRoom(null);

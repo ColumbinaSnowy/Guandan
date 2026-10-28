@@ -1,5 +1,7 @@
 import { useState } from 'preact/hooks';
 import { DIFFICULTY_NAMES, type ClientMessage, type Difficulty, type PlayerView, type Seat, type SeatView } from '../../src';
+import { saveAvatar } from '../storage';
+import { AvatarBadge, AvatarPicker } from './Avatar';
 
 const SEAT_POSITIONS = ['bottom', 'right', 'top', 'left'] as const;
 const TURN_OPTIONS = [15, 30, 45, 60, 0];
@@ -19,6 +21,7 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
   const notReady = view.seats.filter((s) => s.kind === 'human' && !s.isHost && !s.ready);
   const canStart = full && notReady.length === 0;
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
+  const [picking, setPicking] = useState(false);
 
   return (
     <div class="lobby">
@@ -28,6 +31,10 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
         </div>
         <div class="muted">把房间号告诉朋友，他们在首页输入即可加入</div>
         <div class="spacer" />
+        <button class="btn small me-avatar" onClick={() => setPicking(true)} aria-label="换头像">
+          <AvatarBadge avatar={me.avatar} name={me.name} class="avatar mini" />
+          换头像
+        </button>
         <button class="btn small ghost" onClick={onLeave}>
           离开
         </button>
@@ -53,6 +60,7 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
                 <span class="muted">观战位{i + 1}</span>
                 {w ? (
                   <>
+                    <AvatarBadge avatar={w.avatar} name={w.name} class="avatar mini" />
                     <b>{w.name}</b>
                     {me.watchSlot === i && (
                       <button class="btn small ghost" onClick={() => send({ t: 'unwatch' })}>
@@ -139,6 +147,25 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
           <span class="muted">点一个空座位坐下</span>
         )}
       </div>
+
+      {picking && (
+        <div class="modal-backdrop" onClick={() => setPicking(false)}>
+          <div class="modal" onClick={(e) => e.stopPropagation()}>
+            <div class="modal-title">换头像</div>
+            <AvatarPicker
+              value={me.avatar}
+              onPick={(id) => {
+                saveAvatar(id);
+                send({ t: 'avatar', avatar: id });
+                setPicking(false);
+              }}
+            />
+            <button class="btn ghost" onClick={() => setPicking(false)}>
+              关闭
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -174,9 +201,12 @@ function LobbySeat({ seat, view, send, difficulty }: LobbySeatProps) {
         </>
       ) : (
         <>
-          <div class="seat-name">
-            {seat.name}
-            {isMe && '（你）'}
+          <div class="lobby-seat-who">
+            <AvatarBadge avatar={seat.avatar} name={seat.kind === 'bot' ? '机' : seat.name} />
+            <div class="seat-name">
+              {seat.name}
+              {isMe && '（你）'}
+            </div>
           </div>
           <div class="seat-tags">
             {seat.isHost && <span class="tag">房主</span>}

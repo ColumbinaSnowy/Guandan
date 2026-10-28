@@ -1,3 +1,4 @@
+export * from './avatars';
 export * from './flow';
 export * from './bot';
 export * from './ai';

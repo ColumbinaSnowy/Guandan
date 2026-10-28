@@ -1,8 +1,12 @@
 import { useState } from 'preact/hooks';
+import type { AvatarId } from '../../src';
 import { enterGameMode } from '../orientation';
+import { AvatarImage, AvatarPicker } from './Avatar';
 
 interface HomeProps {
   initialName: string;
+  initialAvatar: AvatarId;
+  onAvatar(id: AvatarId): void;
   error: string;
   /** 上次所在的房间（没点「离开」就关掉了页面） */
   lastRoom: string | null;
@@ -15,6 +19,11 @@ interface HomeProps {
 
 export function Home(props: HomeProps) {
   const [name, setName] = useState(props.initialName);
+  const [avatar, setAvatar] = useState<AvatarId>(props.initialAvatar);
+  const pickAvatar = (id: AvatarId) => {
+    setAvatar(id);
+    props.onAvatar(id);
+  };
   const [code, setCode] = useState('');
   const [entered, setEntered] = useState(false);
   const [error, setError] = useState('');
@@ -59,13 +68,20 @@ export function Home(props: HomeProps) {
               onInput={(e) => setName((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => e.key === 'Enter' && enter()}
             />
+            <div class="pick-title">选一个头像</div>
+            <AvatarPicker value={avatar} onPick={pickAvatar} />
             <button class="btn primary big" onClick={enter}>
               进入游戏
             </button>
           </>
         ) : (
           <>
-            <div class="hello">你好，{name.trim()}</div>
+            <div class="hello">
+              <span class="hello-avatar">
+                <AvatarImage id={avatar} />
+              </span>
+              你好，{name.trim()}
+            </div>
             <button class="btn primary big" onClick={() => props.onCreate(name.trim())}>
               创建房间
             </button>

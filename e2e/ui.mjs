@@ -274,6 +274,8 @@ async function desktop() {
   }
   const fx = await page.evaluate(() => window.__fx);
   console.log(`  打牌过程中出现的出牌特效：${Object.entries(fx).map(([k, v]) => `${k.slice(3, -6)} ${v} 次`).join('，') || '没有'}`);
+  // 最后一手可能正好是炸弹，特效还在播：等最长的特效（2.4 秒）播完再检查
+  await page.waitForTimeout(2600);
   check((await page.locator('.fx-layer').count()) === 0, '牌局结束后没有残留的特效');
 }
 
@@ -410,6 +412,9 @@ async function online() {
   await Promise.all(pages.map((p) => p.waitForSelector('.card.in-hand', { timeout: 20000 })));
   const counts = await Promise.all(pages.map((p) => p.locator('.card.in-hand').count()));
   console.log('  [联机] 每人手牌：', counts.join(', '));
+  // 头像：每个人都应该看到另外三个人的头像（没选过的会随机分到一个）
+  const seen = await Promise.all(pages.map((p) => p.locator('.seat-panel .avatar.has-img svg').count()));
+  check(seen.every((n) => n === 3), `每个人都看到另外三人的头像：${seen.join(', ')}`);
   const start = Date.now();
   let moves = 0;
   while (Date.now() - start < 300_000) {

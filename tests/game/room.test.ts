@@ -142,6 +142,47 @@ describe('入座与开局', () => {
   });
 });
 
+describe('头像', () => {
+  it('进房时带头像，大家在座位上看到；随时可以换；机器人没有头像', () => {
+    const room = HostRoom.create('121212', HOST, '房主');
+    room.handle(HOST, { t: 'avatar', avatar: 'r2' });
+    room.connect('p1', '甲', 'c3');
+    room.handle(HOST, { t: 'sit', seat: 0 });
+    room.handle('p1', { t: 'sit', seat: 1 });
+    room.handle(HOST, { t: 'setBot', seat: 2, bot: true });
+    const seats = room.view('p1').seats;
+    expect(seats.map((s) => s.avatar)).toEqual(['r2', 'c3', null, null]);
+    expect(room.view('p1').you.avatar).toBe('c3');
+    room.handle('p1', { t: 'avatar', avatar: 'c5' });
+    expect(room.view(HOST).seats[1].avatar).toBe('c5');
+  });
+
+  it('重连时带来的新头像生效，没带头像就保留原来的；观战位也显示头像', () => {
+    const room = HostRoom.create('131313', HOST, '房主');
+    room.connect('p1', '甲', 'r1');
+    room.disconnect('p1');
+    room.connect('p1', '甲');
+    expect(room.view('p1').you.avatar).toBe('r1');
+    room.disconnect('p1');
+    room.connect('p1-new-tab', '甲', 'r4');
+    expect(room.view('p1-new-tab').you.avatar).toBe('r4');
+    room.handle('p1-new-tab', { t: 'watch', slot: 0 });
+    expect(room.view(HOST).watchers[0]?.avatar).toBe('r4');
+  });
+
+  it('不认识的头像：换头像消息无效；进房消息里的忽略掉，照样能进', () => {
+    expect(parseClientMessage({ t: 'avatar', avatar: 'x9' })).toBeNull();
+    expect(parseClientMessage({ t: 'avatar', avatar: 'c2' })).toEqual({ t: 'avatar', avatar: 'c2' });
+    expect(parseClientMessage({ t: 'hello', playerId: 'abcdefgh12', name: '甲', code: '123456', avatar: '<img>' })).toEqual({
+      t: 'hello',
+      playerId: 'abcdefgh12',
+      name: '甲',
+      code: '123456',
+    });
+    expect(parseClientMessage({ t: 'create', playerId: 'abcdefgh12', name: '甲', avatar: 'r3' })).toMatchObject({ avatar: 'r3' });
+  });
+});
+
 describe('观战位', () => {
   it('两个观战位：没入座的人可以坐，满了不能再坐；入座的人不能观战', () => {
     const room = humanRoom(61);

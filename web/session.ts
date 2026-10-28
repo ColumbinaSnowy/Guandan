@@ -1,4 +1,4 @@
-import type { ClientMessage, PlayerView } from '../src';
+import type { AvatarId, ClientMessage, PlayerView } from '../src';
 import { Transport } from './net';
 import { tabPlayerId } from './storage';
 
@@ -27,8 +27,8 @@ export interface GameSession {
 
 /** 建房还是进房 */
 export type SessionTarget =
-  | { kind: 'create'; name: string; turnSeconds?: number; botDelayMs?: number }
-  | { kind: 'join'; code: string; name: string };
+  | { kind: 'create'; name: string; avatar: AvatarId; turnSeconds?: number; botDelayMs?: number }
+  | { kind: 'join'; code: string; name: string; avatar: AvatarId };
 
 /**
  * 连到游戏服务器上的一个房间。所有判定都在服务器上，这里只收发消息。
@@ -45,8 +45,10 @@ export function createSession(url: string, target: SessionTarget, listener: Sess
   let welcomed = false;
 
   const hello = (): ClientMessage => {
-    if (code) return { t: 'hello', playerId, name: target.name, code };
-    const msg: ClientMessage = { t: 'create', playerId, name: target.name };
+    // 头像可能在房间里换过：重连时带上最新的
+    const avatar = view?.you.avatar ?? target.avatar;
+    if (code) return { t: 'hello', playerId, name: target.name, code, avatar };
+    const msg: ClientMessage = { t: 'create', playerId, name: target.name, avatar };
     if (target.kind === 'create') {
       if (target.turnSeconds !== undefined) msg.turnSeconds = target.turnSeconds;
       if (target.botDelayMs !== undefined) msg.botDelayMs = target.botDelayMs;

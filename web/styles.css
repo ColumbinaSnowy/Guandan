@@ -266,7 +266,33 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   box-shadow: inset 0 0 0 3px rgba(251, 238, 224, 0.85), inset 0 0 0 6px var(--seal);
 }
 .logo-sub { font-family: var(--font-serif); color: var(--parchment-soft); font-size: 15px; }
-.hello { text-align: center; font-size: 17px; font-family: var(--font-serif); }
+.hello { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 17px; font-family: var(--font-serif); }
+.hello-avatar { width: 44px; height: 44px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px var(--brass), 0 2px 6px rgba(0, 0, 0, 0.3); flex: none; }
+
+/* 选头像：写实、卡通各一行，选中的加铜色圈 */
+.pick-title { font-size: 13px; color: var(--ink-soft); text-align: center; }
+.avatar-picker { display: flex; flex-direction: column; gap: 8px; }
+.avatar-row { display: flex; align-items: center; gap: 8px; }
+.avatar-row-title { width: 2.2em; font-size: 12px; color: var(--ink-soft); flex: none; }
+.avatar-choices { display: flex; gap: 8px; }
+.avatar-choice {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--paper-shade);
+  box-shadow: 0 0 0 1px rgba(42, 33, 27, 0.25);
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.avatar-choice:hover { transform: translateY(-2px); }
+.avatar-choice.on { box-shadow: 0 0 0 3px var(--brass), 0 0 0 5px rgba(212, 173, 98, 0.35); }
+.avatar-choice:focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
+.me-avatar { display: inline-flex; align-items: center; gap: 6px; }
+/* 首页卡片是绿色台呢，标题用浅色（弹窗里是米色纸面，用默认的深色） */
+.home .pick-title, .home .avatar-row-title { color: var(--parchment-soft); }
 .join-row { display: flex; gap: 8px; }
 .join-row .input { flex: 1; }
 .saved { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
@@ -357,6 +383,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .lobby-seat.right { right: 4%; top: 50%; transform: translateY(-50%); }
 .seat-no { font-size: 12px; color: var(--team); font-weight: 700; }
 .lobby-seat .seat-name { font-size: 17px; font-weight: 700; margin: 2px 0; justify-content: center; }
+.lobby-seat-who { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .seat-buttons { display: flex; gap: 6px; justify-content: center; margin-top: 6px; flex-wrap: wrap; }
 .lobby-actions {
   display: flex;
@@ -437,6 +464,10 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   flex: none;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
 }
+/* 选了头像：画在圆里，外圈用队伍颜色 */
+.avatar.has-img { padding: 0; overflow: hidden; background: var(--paper-shade); box-shadow: 0 0 0 2px var(--team), 0 2px 4px rgba(0, 0, 0, 0.35); }
+.avatar-img { display: block; width: 100%; height: 100%; }
+.avatar.mini { width: 24px; height: 24px; font-size: 12px; }
 .seat-info { min-width: 0; }
 .seat-name { font-weight: 700; white-space: nowrap; display: flex; align-items: center; }
 .name-text { overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
@@ -1218,6 +1249,8 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .compact .hand-area { padding: 0 6px 2px; }
 .compact .lobby-seat { width: 160px; padding: 6px 8px; }
 .compact .lobby-seat .seat-name { font-size: 15px; }
+.compact .avatar-choice { width: 38px; height: 38px; }
+.compact .avatar-choices { gap: 6px; }
 /* 窄屏房间页：上下两个座位改成一行，给台呢中间的文字让出高度 */
 .compact .lobby-seat.top,
 .compact .lobby-seat.bottom {

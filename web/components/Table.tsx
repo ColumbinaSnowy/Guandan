@@ -40,7 +40,7 @@ import { toast } from '../toast';
 import { CardRow, CardView, SUIT_SYMBOLS } from './Card';
 import { Hand, groupTitle } from './Hand';
 import { AvatarBadge } from './Avatar';
-import { EFFECT_MS, PlayEffect, SHAKES, effectFor, type PlayEffectData, type Point } from './PlayEffect';
+import { EFFECT_MS, PlayEffect, SHAKES, effectFor, type PlayEffectData } from './PlayEffect';
 import { Settlement } from './Settlement';
 
 /** 相对自己的位置：下家在右，对家在上，上家在左 */
@@ -98,7 +98,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [menu, setMenu] = useState<{ group: LockGroup; x: number; y: number } | null>(null);
   const [overlay, setOverlay] = useState<TransferOverlay | null>(null);
-  const [effect, setEffect] = useState<PlayEffectData | null>(null);
+  const [effect, setEffect] = useState<(PlayEffectData & { seat: Seat }) | null>(null);
   const feltRef = useRef<HTMLDivElement>(null);
 
   const saveArrangement = (arr: Arrangement) => {
@@ -157,39 +157,28 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
     setChoice(null);
   }, [tableKey]);
 
-  // 出牌特效：桌上出现新的一手牌时播放（刚打开页面时桌上已有的牌不播）
+  // 出牌特效：桌上出现新的一手牌时播放（刚打开页面时桌上已有的牌不播）。
+  // 特效只在出牌的人自己的出牌位置上播，不飞过、不扫过整张牌桌。
   const playKey = round.table ? `${view.roundNo}:${round.table.seat}:${round.table.pattern.cards.map((c) => c.id).join(',')}` : '';
-  const lastPlay = useRef<{ key: string; seat: Seat | null }>({ key: playKey, seat: round.table?.seat ?? null });
+  const lastPlay = useRef(playKey);
   useEffect(() => {
     const prev = lastPlay.current;
-    lastPlay.current = { key: playKey, seat: round.table?.seat ?? null };
-    if (!playKey || playKey === prev.key || !round.table) return;
+    lastPlay.current = playKey;
+    if (!playKey || playKey === prev || !round.table) return;
     const kind = effectFor(round.table.pattern);
     const felt = feltRef.current;
     if (!kind || !felt || prefersReducedMotion()) return;
+    const seat = round.table.seat;
+    const row = felt.querySelector(`.play-zone.${rel(seat)} .played .card-row`);
+    if (!row) return;
     const box = felt.getBoundingClientRect();
-    const center = (el: Element | null): Point | null => {
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top };
-    };
-    const zone = (seat: Seat) => center(felt.querySelector(`.play-zone.${rel(seat)} .played`));
-    const bomber = round.table.seat;
-    // 出牌的人那一侧：别人从座位面板飞出，自己从牌桌底边中间
-    const from =
-      rel(bomber) === 'bottom' ? { x: box.width / 2, y: box.height } : (center(felt.querySelector(`.seat-panel.${rel(bomber)}`)) ?? { x: box.width / 2, y: 0 });
-    const own = zone(bomber) ?? { x: box.width / 2, y: box.height / 2 };
-    // 炸弹打在被压的那手牌上（同一轮里上一手牌的主人），首出的炸弹落在自己的牌上
-    const isBomb = SHAKES[kind] !== undefined;
-    const beaten = isBomb && prev.seat !== null && prev.seat !== bomber ? zone(prev.seat) : null;
+    const r = row.getBoundingClientRect();
     const id = Date.now();
     setEffect({
       id,
       kind,
-      from,
-      to: beaten ?? own,
-      width: box.width,
-      height: box.height,
+      seat,
+      zone: { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height },
       unit: smallH,
       size: round.table.pattern.cards.length,
     });
@@ -356,7 +345,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
       <TopBar view={view} onLeave={onLeave} />
       {banner && <div class="banner">{banner}</div>}
 
-      <div class={`felt${effect && SHAKES[effect.kind] ? ` fx-shake-${SHAKES[effect.kind]}` : ''}`} ref={feltRef}>
+      <div class="felt" ref={feltRef}>
         {(['top', 'left', 'right'] as const).map((pos) => (
           <SeatPanel
             key={pos}
@@ -370,7 +359,15 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
           />
         ))}
         {POSITIONS.map((pos) => (
-          <PlayZone key={pos} pos={pos} seat={seatAt(pos)} level={level} size={smallH} />
+          <PlayZone
+            key={pos}
+            pos={pos}
+            seat={seatAt(pos)}
+            level={level}
+            size={smallH}
+            // 炸弹：只震动刚出的这几张牌
+            shake={effect && SHAKES.has(effect.kind) && effect.seat === seatAt(pos).seat ? effect.kind : null}
+          />
         ))}
         {overlay && <TransferAnimation overlay={overlay} view={view} size={smallH} />}
         {effect && <PlayEffect effect={effect} />}
@@ -852,11 +849,11 @@ function StraightFlushHint({ hand, level, locked, disabled, onPick }: StraightFl
 }
 
 /** 每个人出的牌显示在自己座位前方，新一轮开始时清空 */
-function PlayZone({ pos, seat, level, size }: { pos: string; seat: SeatView; level: number; size: number }) {
+function PlayZone({ pos, seat, level, size, shake }: { pos: string; seat: SeatView; level: number; size: number; shake: string | null }) {
   const action = seat.action;
   if (!action) return null;
   return (
-    <div class={`play-zone ${pos}`}>
+    <div class={`play-zone ${pos}${shake ? ` fx-shake-${shake}` : ''}`}>
       {action.kind === 'pass' ? (
         <div class="pass-mark">不出</div>
       ) : (

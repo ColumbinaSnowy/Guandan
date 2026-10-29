@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { CardRow } from './components/Card';
-import { EFFECT_MS, PlayEffect, SHAKES, type EffectKind, type PlayEffectData, type Point } from './components/PlayEffect';
+import { EFFECT_MS, PlayEffect, SHAKES, type EffectKind, type PlayEffectData } from './components/PlayEffect';
 import { parseCards } from '../src';
 import './styles.css';
 
@@ -24,32 +24,20 @@ function Preview() {
   const felt = useRef<HTMLDivElement>(null);
   const [effect, setEffect] = useState<PlayEffectData | null>(null);
   const [played, setPlayed] = useState<string>('♠3 ♣3');
-  const [from, setFrom] = useState<'bottom' | 'left' | 'right'>('left');
+  const [from, setFrom] = useState<'bottom' | 'left' | 'right' | 'top'>('left');
 
   const play = (i: number) => {
     const k = KINDS[i];
     setPlayed(k.cards);
-    const el = felt.current!;
-    const box = el.getBoundingClientRect();
-    const center = (sel: string): Point => {
-      const r = el.querySelector(sel)!.getBoundingClientRect();
-      return { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top };
-    };
-    const origin = from === 'bottom' ? { x: box.width / 2, y: box.height } : center(`.seat-panel.${from}`);
-    const isBomb = SHAKES[k.kind] !== undefined;
-    const id = Date.now();
-    setEffect({
-      id,
-      kind: k.kind,
-      from: origin,
-      // 炸弹打在上方那手被压的牌上，其他特效在出牌人自己的牌上
-      to: isBomb ? center('.play-zone.top .played') : center(`.play-zone.${from} .played`),
-      width: box.width,
-      height: box.height,
-      unit: UNIT,
-      size: k.size,
-    });
-    window.setTimeout(() => setEffect((e) => (e?.id === id ? null : e)), EFFECT_MS[k.kind]);
+    // 等新出的牌画出来再量它的位置（和牌桌上一样，特效只在这手牌上播）
+    window.setTimeout(() => {
+      const el = felt.current!;
+      const box = el.getBoundingClientRect();
+      const r = el.querySelector(`.play-zone.${from} .played .card-row`)!.getBoundingClientRect();
+      const id = Date.now();
+      setEffect({ id, kind: k.kind, zone: { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }, unit: UNIT, size: k.size });
+      window.setTimeout(() => setEffect((e) => (e?.id === id ? null : e)), EFFECT_MS[k.kind]);
+    }, 30);
   };
 
   return (
@@ -61,6 +49,7 @@ function Preview() {
             <option value="left">左边</option>
             <option value="bottom">自己</option>
             <option value="right">右边</option>
+            <option value="top">对家（最靠近牌桌上边）</option>
           </select>
         </label>
         {KINDS.map((k, i) => (
@@ -69,19 +58,14 @@ function Preview() {
           </button>
         ))}
       </div>
-      <div class={`felt${effect && SHAKES[effect.kind] ? ` fx-shake-${SHAKES[effect.kind]}` : ''}`} ref={felt}>
+      <div class="felt" ref={felt}>
         {(['left', 'right'] as const).map((pos) => (
           <div key={pos} class={`seat-panel ${pos}`}>
             <div class="avatar">{pos === 'left' ? '左' : '右'}</div>
           </div>
         ))}
-        <div class="play-zone top">
-          <div class="played">
-            <CardRow cards={parseCards('♠3 ♣3')} level={2} size={UNIT} />
-          </div>
-        </div>
-        {(['left', 'bottom', 'right'] as const).map((pos) => (
-          <div key={pos} class={`play-zone ${pos}`}>
+        {(['left', 'bottom', 'right', 'top'] as const).map((pos) => (
+          <div key={pos} class={`play-zone ${pos}${pos === from && effect && SHAKES.has(effect.kind) ? ` fx-shake-${effect.kind}` : ''}`}>
             {pos === from && (
               <div class="played" key={played}>
                 <CardRow cards={parseCards(played)} level={2} size={UNIT} />

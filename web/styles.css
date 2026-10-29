@@ -879,7 +879,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 @keyframes fx-ring {
   0% { opacity: 0; transform: scale(0.2); }
   1% { opacity: 0.9; }
-  100% { opacity: 0; transform: scale(2.2); }
+  100% { opacity: 0; transform: scale(1.5); }
 }
 .fx-spark {
   position: absolute;
@@ -897,7 +897,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 @keyframes fx-spark {
   0% { opacity: 0; transform: rotate(var(--a)) translateX(0); }
   1% { opacity: 1; }
-  100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(var(--r) * 1.6)); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(var(--r) * 1.15)); }
 }
 .fx-word {
   position: absolute;
@@ -917,9 +917,9 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   100% { opacity: 0; transform: translate(-50%, -60%) scale(0.95) rotate(-4deg); }
 }
 
-/* 4 张炸弹：炮弹沿抛物线飞过去（横向匀速，纵向先上后下） */
-.fx-arc-x { position: absolute; animation: fx-arc-x 0.65s linear both; }
-.fx-arc-y { animation: fx-arc-y 0.65s both; }
+/* 4 张炸弹：炮弹从牌的左上方划一小段弧线落到牌上（横向匀速，纵向先上后下） */
+.fx-arc-x { position: absolute; animation: fx-arc-x 0.5s linear both; }
+.fx-arc-y { animation: fx-arc-y 0.5s both; }
 @keyframes fx-arc-x { to { transform: translateX(var(--dx)); } }
 @keyframes fx-arc-y {
   0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.3, 0.6, 0.6, 1); }
@@ -934,7 +934,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #8a8a8a, #2b2b2b 55%, #0d0d0d);
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
-  animation: fx-spin 0.65s linear both, fx-vanish 0.01s linear 0.64s both;
+  animation: fx-spin 0.5s linear both, fx-vanish 0.01s linear 0.49s both;
 }
 .fx-fuse {
   position: absolute;
@@ -982,49 +982,53 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   100% { opacity: 1; transform: translate(-50%, -50%) rotate(0); }
 }
 
-/* 6 张以上炸弹：洲际导弹从出牌的人那边升空飞出画面，再从天而降砸中目标 */
-.fx-missile { position: absolute; width: calc(var(--u) * 0.45); }
-.fx-missile svg { display: block; width: 100%; }
-.fx-missile.up { margin-left: calc(var(--u) * -0.22); animation: fx-rise 0.55s cubic-bezier(0.5, 0, 0.9, 0.6) both; }
-.fx-missile.down {
-  margin-left: calc(var(--u) * -0.22);
+/* 6 张以上炸弹：导弹从牌的正上方不远处扎下来（整枚转 180 度，机头朝下；尾烟画在「下面」，转过来就在上面） */
+.fx-missile {
+  position: absolute;
+  width: calc(var(--u) * 0.34);
+  margin-left: calc(var(--u) * -0.17);
   opacity: 0;
-  animation: fx-fall 0.45s cubic-bezier(0.35, 0, 0.85, 0.7) 0.65s both;
+  animation: fx-fall 0.45s cubic-bezier(0.4, 0, 0.9, 0.6) 0.1s both;
 }
-.fx-missile.up::after, .fx-missile.down::after {
+.fx-missile svg { display: block; width: 100%; }
+.fx-missile::after {
   content: '';
   position: absolute;
+  top: 100%;
   left: 30%;
   width: 40%;
-  height: 220%;
+  height: 90%;
   background: linear-gradient(rgba(230, 225, 215, 0.7), rgba(230, 225, 215, 0));
   filter: blur(3px);
 }
-/* 下落的导弹整体转了 180 度，尾烟同样画在「下面」，转过来就在上面 */
-.fx-missile.up::after, .fx-missile.down::after { top: 100%; }
 .fx-flame { animation: fx-blink 0.08s steps(2) infinite; }
-@keyframes fx-rise {
-  0% { transform: translateY(0); }
-  15% { transform: translateY(calc(var(--u) * -0.1)); }
-  100% { transform: translateY(var(--rise)); }
-}
 @keyframes fx-fall {
-  0% { opacity: 0; transform: translateY(var(--fall)) rotate(180deg); }
+  0% { opacity: 0; transform: translateY(calc(var(--fall) - 100%)) rotate(180deg); }
   1% { opacity: 1; }
   99% { opacity: 1; transform: translateY(-100%) rotate(180deg); }
   100% { opacity: 0; transform: translateY(-100%) rotate(180deg); }
 }
-.fx-flash { position: absolute; inset: 0; background: #fffbe8; opacity: 0; animation: fx-flash 0.45s ease-out var(--d) both; }
-.fx-flash.gold { background: radial-gradient(circle, #fff7d6, #f2c14e); animation-duration: 0.8s; }
-.fx-flash.bolt { background: #fffde8; animation: fx-flash-bolt 0.5s linear both; }
-@keyframes fx-flash { 0% { opacity: 0; } 1% { opacity: 0.85; } 100% { opacity: 0; } }
-@keyframes fx-flash-bolt { 0%, 20%, 40% { opacity: 0; } 10%, 30% { opacity: 0.55; } 100% { opacity: 0; } }
+/* 只亮在牌周围的一团光（不再整张牌桌闪） */
+.fx-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  margin: calc(var(--r) * -1) 0 0 calc(var(--r) * -1);
+  border-radius: 50%;
+  opacity: 0;
+  background: radial-gradient(circle, rgba(255, 252, 235, 0.9), rgba(255, 245, 210, 0.45) 40%, rgba(255, 245, 210, 0) 70%);
+  animation: fx-glow 0.5s ease-out var(--d) both;
+}
+.fx-glow.gold { background: radial-gradient(circle, rgba(255, 240, 180, 0.95), rgba(242, 193, 78, 0.5) 45%, rgba(242, 193, 78, 0) 72%); animation-duration: 0.9s; }
+@keyframes fx-glow { 0% { opacity: 0; transform: scale(0.5); } 1% { opacity: 1; } 100% { opacity: 0; transform: scale(1.2); } }
 
-/* 震动牌桌：炸弹越大震得越久，等爆炸那一刻再震 */
-.felt.fx-shake-s { animation: fx-shake 0.3s linear 0.65s; }
-.felt.fx-shake-m { animation: fx-shake 0.45s linear 1.05s; }
-.felt.fx-shake-l { animation: fx-shake 0.7s linear 1.1s; }
-.felt.fx-shake-l:has(.fx-nuke-layer) { animation-delay: 0.15s; }
+/* 炸弹：只震动刚出的这几张牌，等爆炸那一刻再震（保留出牌时原来的淡入） */
+.play-zone.fx-shake-cannon .played { animation: play-in 0.25s ease-out, fx-shake 0.3s linear 0.5s; }
+.play-zone.fx-shake-c4 .played { animation: play-in 0.25s ease-out, fx-shake 0.45s linear 1.05s; }
+.play-zone.fx-shake-missile .played { animation: play-in 0.25s ease-out, fx-shake 0.6s linear 0.6s; }
+.play-zone.fx-shake-nuke .played { animation: play-in 0.25s ease-out, fx-shake 0.6s linear 0.15s; }
 @keyframes fx-shake {
   0%, 100% { transform: translate(0, 0); }
   15% { transform: translate(-6px, 3px); }
@@ -1034,7 +1038,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   75% { transform: translate(-2px, 1px); }
 }
 
-/* 四王：金光一闪、蘑菇云升起、盖「天王炸」大印 */
+/* 四王：牌周围金光一闪、牌上方升起小蘑菇云、盖「天王炸」大印 */
 .fx-mushroom { position: absolute; width: 0; height: 0; }
 .fx-stem {
   position: absolute;
@@ -1072,15 +1076,15 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 }
 .fx-crown {
   position: absolute;
-  padding: 10px 18px;
-  font-size: 40px;
+  padding: 8px 14px;
+  font-size: 30px;
   opacity: 0;
   transform: translate(-50%, -50%);
   animation: fx-word 1.6s ease-out 0.5s both;
 }
 
-/* 同花顺：一道闪电劈在牌上 */
-.fx-bolt { position: absolute; left: 0; top: 0; filter: drop-shadow(0 0 8px #ffe066); animation: fx-bolt 0.6s linear both; }
+/* 同花顺：一道闪电从牌的正上方劈在牌上 */
+.fx-bolt { position: absolute; filter: drop-shadow(0 0 8px #ffe066); animation: fx-bolt 0.6s linear both; }
 @keyframes fx-bolt { 0%, 30%, 55% { opacity: 1; } 15%, 45% { opacity: 0.15; } 100% { opacity: 0; } }
 .fx-impact {
   position: absolute;
@@ -1095,32 +1099,19 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 }
 @keyframes fx-impact { 0% { opacity: 0; transform: scale(0.3); } 20% { opacity: 1; } 100% { opacity: 0; transform: scale(1.4); } }
 
-/* 顺子：一道浪从出牌的人那一侧横扫过去 */
-.fx-wave {
-  position: absolute;
-  left: 0;
-  width: calc(var(--u) * 4);
-  height: calc(var(--u) * 0.9);
-  margin-top: calc(var(--u) * -0.3);
-  animation: fx-wave 1.1s cubic-bezier(0.3, 0, 0.6, 1) both;
-}
-.fx-wave.rtl { animation-name: fx-wave-rtl; }
+/* 顺子：一道浪只在这手牌的宽度里扫过（框外的部分裁掉） */
+.fx-wave-box { position: absolute; overflow: hidden; border-radius: 8px; }
+.fx-wave { width: 100%; height: 100%; animation: fx-wave 0.95s cubic-bezier(0.3, 0, 0.6, 1) both; }
 .fx-wave svg { display: block; width: 100%; height: 100%; }
 @keyframes fx-wave {
-  0% { opacity: 0; transform: translateX(calc(var(--u) * -4)); }
-  15% { opacity: 1; }
+  0% { opacity: 0; transform: translateX(-100%); }
+  20% { opacity: 1; }
   80% { opacity: 1; }
-  100% { opacity: 0; transform: translateX(var(--w)); }
-}
-@keyframes fx-wave-rtl {
-  0% { opacity: 0; transform: translateX(var(--w)) scaleX(-1); }
-  15% { opacity: 1; }
-  80% { opacity: 1; }
-  100% { opacity: 0; transform: translateX(calc(var(--u) * -4)) scaleX(-1); }
+  100% { opacity: 0; transform: translateX(100%); }
 }
 
-/* 三连对：流星斜着划过，拖着长尾巴 */
-.fx-star { position: absolute; width: 0; height: 0; animation: fx-star 0.9s cubic-bezier(0.2, 0.6, 0.4, 1) both; }
+/* 三连对：流星从牌的左上角斜着划过这几张牌 */
+.fx-star { position: absolute; width: 0; height: 0; animation: fx-star 0.8s cubic-bezier(0.2, 0.6, 0.4, 1) both; }
 .fx-star-head {
   position: absolute;
   width: calc(var(--u) * 0.32);
@@ -1133,7 +1124,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   position: absolute;
   right: 0;
   top: -2px;
-  width: calc(var(--u) * 2.2);
+  width: calc(var(--u) * 1.1);
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(90deg, rgba(255, 241, 168, 0), rgba(255, 241, 168, 0.9));
@@ -1147,13 +1138,13 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   100% { opacity: 0; transform: translate(var(--ex), var(--ey)); }
 }
 
-/* 钢板：从上面砸下来，弹一下，两边扬起灰尘 */
+/* 钢板：和这手牌一样宽，贴着牌上方一点砸下来，弹一下，两边扬起灰尘 */
 .fx-plate { position: absolute; width: 0; height: 0; }
 .fx-plate-body {
   position: absolute;
-  left: calc(var(--u) * -1.1);
+  left: calc(var(--pw) / -2);
   top: calc(var(--u) * -0.25);
-  width: calc(var(--u) * 2.2);
+  width: var(--pw);
   height: calc(var(--u) * 0.5);
   border-radius: 4px;
   background: linear-gradient(180deg, #d9dde0, #8e959b 55%, #6b7176);
@@ -1166,7 +1157,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .fx-plate-body i:nth-child(3) { left: 6px; bottom: 6px; }
 .fx-plate-body i:nth-child(4) { right: 6px; bottom: 6px; }
 @keyframes fx-slam {
-  0% { opacity: 0; transform: translateY(calc(var(--u) * -2.5)); animation-timing-function: cubic-bezier(0.6, 0, 1, 1); }
+  0% { opacity: 0; transform: translateY(calc(var(--u) * -1.2)); animation-timing-function: cubic-bezier(0.6, 0, 1, 1); }
   30% { opacity: 1; transform: translateY(0); animation-timing-function: ease-out; }
   40% { transform: translateY(calc(var(--u) * -0.12)); animation-timing-function: ease-in; }
   50% { transform: translateY(0); }
@@ -1182,8 +1173,8 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   background: radial-gradient(ellipse, rgba(230, 220, 200, 0.7), rgba(230, 220, 200, 0) 70%);
   opacity: 0;
 }
-.fx-dust.left { left: calc(var(--u) * -1.5); animation: fx-dust-l 0.7s ease-out 0.3s both; }
-.fx-dust.right { left: calc(var(--u) * 0.8); animation: fx-dust-r 0.7s ease-out 0.3s both; }
+.fx-dust.left { left: calc(var(--pw) / -2 - var(--u) * 0.4); animation: fx-dust-l 0.7s ease-out 0.3s both; }
+.fx-dust.right { left: calc(var(--pw) / 2 - var(--u) * 0.3); animation: fx-dust-r 0.7s ease-out 0.3s both; }
 @keyframes fx-dust-l { 0% { opacity: 0.9; transform: translateX(0) scale(0.5); } 100% { opacity: 0; transform: translateX(calc(var(--u) * -0.5)) scale(1.3); } }
 @keyframes fx-dust-r { 0% { opacity: 0.9; transform: translateX(0) scale(0.5); } 100% { opacity: 0; transform: translateX(calc(var(--u) * 0.5)) scale(1.3); } }
 .fx-plate .fx-word { --d: 0.3s; }

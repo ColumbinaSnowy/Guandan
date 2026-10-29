@@ -14,7 +14,7 @@ import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { DEFAULT_BOT_PARAMS, type BotParams, type Difficulty } from '../../src/game/ai/strategy';
 import { CMAES, type CmaState } from './cmaes';
 import { addResult, emptyResult, playDuplicate, type DuplicateResult, type Lineup, type Policy } from './match';
-import { DEFAULT_ENCODED, KEYS, decode, formatParams, withDefaults } from './space';
+import { DEFAULT_ENCODED, KEYS, decode, encode, formatParams, withDefaults } from './space';
 import { DEFAULT_LIMITS, ThermalGuard, fmt, readCpu, readGpu } from './thermal';
 
 // ---------------- 工作线程 ----------------
@@ -224,7 +224,11 @@ async function run(opts: Map<string, string>): Promise<void> {
     const n = KEYS.length;
     const lambda = Number(opts.get('popsize') ?? 4 + Math.floor(3 * Math.log(n)) + 4);
     const seed = Number(opts.get('seed') ?? 20261030);
-    es = new CMAES(DEFAULT_ENCODED, Number(opts.get('sigma') ?? 0.15), { lambda, seed });
+    // --init：从一组已有的参数（例如上一轮的 best-params.json）出发，缺的参数用默认值
+    const initFile = opts.get('init');
+    const start = initFile ? encode(withDefaults(JSON.parse(readFileSync(initFile, 'utf8')) as Partial<BotParams>)) : DEFAULT_ENCODED;
+    if (initFile) log(`从 ${initFile} 出发`);
+    es = new CMAES(start, Number(opts.get('sigma') ?? 0.15), { lambda, seed });
     state = {
       version: 1,
       config: {

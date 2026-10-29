@@ -22,11 +22,19 @@ export interface Reading {
   readonly gpu: number | null;
 }
 
+/** 最近一次读不到 GPU 温度的原因（写进日志，方便排查） */
+export let gpuError = '';
+
 export function readGpu(): Promise<number | null> {
   return new Promise((resolve) => {
-    execFile('nvidia-smi', ['--query-gpu=temperature.gpu', '--format=csv,noheader,nounits'], { timeout: 5000 }, (err, out) => {
-      if (err) return resolve(null);
+    // CPU 满载时 nvidia-smi 偶尔很慢，多等一会儿
+    execFile('nvidia-smi', ['--query-gpu=temperature.gpu', '--format=csv,noheader,nounits'], { timeout: 15_000 }, (err, out) => {
+      if (err) {
+        gpuError = err.message.split(/\r?\n/)[0];
+        return resolve(null);
+      }
       const temps = out.split(/\r?\n/).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+      gpuError = temps.length > 0 ? '' : `输出看不懂：${out.trim().slice(0, 80)}`;
       resolve(temps.length > 0 ? Math.max(...temps) : null);
     });
   });
@@ -89,6 +97,7 @@ export class ThermalGuard {
 
   async check(): Promise<Reading> {
     const [cpu, gpu] = await Promise.all([readCpu(this.opts.lhmUrl), readGpu()]);
+    if (gpu === null && this.last.gpu !== null) this.opts.log(`读不到 GPU 温度：${gpuError || '原因不明'}`);
     this.last = { cpu, gpu };
     const { limits, requireCpu } = this.opts;
     const cpuMissing = cpu === null && requireCpu;

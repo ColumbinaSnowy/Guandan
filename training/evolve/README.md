@@ -12,8 +12,9 @@
 | `looseAt` | 6 | 对手剩几张以内，才肯压了之后手牌变散 |
 | `extraHands` | 0 | 不急时，压了之后最多多出几手 |
 | `smallTableMax` | 10 | 对手出的牌不超过这个牌值算小牌 |
-| `bombAt` | 6 | 对手剩几张以内为他用炸弹（剩 4 张除外：炸 5 不炸 4 是固定规则，不调） |
+| `bombAt` | 6 | 对手剩几张以内为他用炸弹（剩 4 张一般除外：炸 5 不炸 4） |
 | `bombFinishHands` | 2 | 炸了之后自己剩几手以内，不急也炸 |
+| `safeFourBombHands` | 0 | 困难，破「炸 5 不炸 4」：对手剩 4 张、记牌推算不可能是炸弹时，炸了之后自己剩几手以内就炸（0 = 照套路不炸） |
 | `overBombCheckHands` | 1 | 困难：炸了之后还剩超过几手时，怕被反炸就先不炸 |
 | `overtakePartnerHands` | 1 | 压过队友后剩几手以内才压队友 |
 | `blockNextAt` | 2 | 队友最大时，下家对手剩几张以内就顶住 |
@@ -40,6 +41,7 @@
 ```powershell
 npm run evolve -- run --name r1                    # 开始
 npm run evolve -- run --name r1 --resume           # 中断后继续（每一代结束都会存检查点）
+npm run evolve -- run --name r2 --init training/runs/r1/best-params.json   # 从上一轮最好的参数出发
 npm run evolve -- eval --params training/runs/r1/best-params.json   # 大量复式对局评估
 ```
 

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_BOT_PARAMS,
   DEFAULT_RULES,
   botViewOf,
+  createDeck,
+  identify,
   cardLabel,
   createRound,
   decideMove,
@@ -163,6 +166,38 @@ describe('什么时候用炸弹', () => {
     expect(four.reason).toContain('炸 5 不炸 4');
     const five = decide(view({ hand: big, table: { seat: 1, cards: '♠A' }, counts: [11, 5, 20, 20] }));
     expect(five.what).toBe(sorted('♠9 ♣9 ♦9 ♥9'));
+  });
+
+  it('破「炸 5 不炸 4」（困难，可调）：记牌推算对手那 4 张不可能是炸弹时，炸掉不让他出', () => {
+    const hand = '♠9 ♣9 ♦9 ♥9 ♠K ♣Q ♦J';
+    // 出牌记录：两张逢人配（♥2）、一张大王都出过了，每种点数外面最多还剩 3 张，凑不出 4 张的炸弹
+    const handCards = parseCards(hand);
+    const unseen = new Map<number, number>();
+    const history: HistoryEntry[] = [];
+    let seat = 1;
+    for (const card of createDeck()) {
+      const wild = card.suit === 'H' && card.rank === L;
+      const left = unseen.get(card.rank) ?? 0;
+      const inHand = handCards.filter((c) => c.rank === card.rank).length;
+      const keep = card.rank === 17 ? 1 : card.rank === 16 ? 2 : 3 - inHand;
+      if (!wild && left < keep) {
+        unseen.set(card.rank, left + 1);
+        continue;
+      }
+      history.push({ seat: seat as Seat, pattern: identify([card], L)[0], against: null });
+      seat = (seat % 3) + 1;
+    }
+    const counts = [7, 4, 20, 20];
+    const table = { seat: 1 as Seat, cards: '♠A' };
+    const tuned = { ...DEFAULT_BOT_PARAMS, safeFourBombHands: 3 };
+    const safe = view({ hand, table, counts, history });
+    expect(decideMove(safe, 'hard').move.t).toBe('pass');
+    const d = decideMove(safe, 'hard', tuned);
+    expect(d.move.t).toBe('play');
+    expect(d.reason).toContain('不可能是炸弹');
+    // 不记牌就推算不了：普通照套路不炸；没有出牌记录时困难也不炸
+    expect(decideMove(safe, 'normal', tuned).move.t).toBe('pass');
+    expect(decideMove(view({ hand, table, counts }), 'hard', tuned).move.t).toBe('pass');
   });
 
   it('炸 5 不炸 4：另一个对手剩得更少（3 张）时照样要炸', () => {

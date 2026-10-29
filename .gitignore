@@ -12,3 +12,4 @@ rooms/
 # 训练：运行记录、检查点、打包结果
 training/runs/
 training/.build/
+training/*.out

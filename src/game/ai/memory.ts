@@ -69,6 +69,17 @@ function possibleBombs(memory: Memory, level: number): { size: number; value: nu
   return out;
 }
 
+/**
+ * 没见过的牌里，有没有可能凑出正好 size 张的炸弹（四王算 4 张；逢人配可以补）。
+ * 用来判断「对手剩 4 张，是不是一个炸弹」：没可能的话，他至少还要出两手。
+ */
+export function couldBeBombOf(memory: Memory, size: number): boolean {
+  const { naturals, wilds, smallJokers, bigJokers } = memory.unseen;
+  if (size === 4 && smallJokers === 2 && bigJokers === 2) return true;
+  for (const n of naturals.values()) if (n >= 1 && n + wilds >= size) return true;
+  return false;
+}
+
 /** 别人有没有可能用更大的炸弹反压我这个炸弹 */
 export function couldBeOverBombed(memory: Memory, p: Pattern, level: number, straightFlushTier: number): boolean {
   if (p.type === 'jokerBomb') return false;

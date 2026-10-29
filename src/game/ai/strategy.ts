@@ -7,7 +7,7 @@ import { isBomb, type Pattern } from '../../patterns';
 import { findBeatingPlays } from '../../search';
 import { returnCandidates, tributeCandidates } from '../../tribute';
 import { PASS, comparePlayCost, easyDecision, nextActiveSeat, toMove, type BotDecision } from '../bot';
-import { buildMemory, couldBeBeaten, couldBeOverBombed, likelyCannotBeat, type Memory } from './memory';
+import { buildMemory, couldBeBeaten, couldBeBombOf, couldBeOverBombed, likelyCannotBeat, type Memory } from './memory';
 import { planHand, structureCount, structureScore, type HandPlan } from './plan';
 import type { BotView } from './view';
 
@@ -27,7 +27,7 @@ const EARLY_PLAYED = 30;
 /**
  * 普通 / 困难机器人里可以调的阈值和权重（参数进化 training/evolve 调的就是这些）。
  * 默认值就是原来写死的数，不传参数时行为和以前完全一样。
- * 「炸 5 不炸 4」（BOMB_ONLY_AT）是用户定的规则，不在这里，不参与调参。
+ * 「炸 5 不炸 4」只是套路（用户说的）：困难机器人记牌推算出对手那 4 张不可能是炸弹时，可以破例（safeFourBombHands）。
  */
 export interface BotParams {
   /** 跟对手的牌：对手剩这么多张或更少时，才肯拆炸弹、同花顺、顺子去压 */
@@ -44,6 +44,11 @@ export interface BotParams {
   readonly bombAt: number;
   /** 炸了之后自己剩下不超过这么多手，对手不急也炸 */
   readonly bombFinishHands: number;
+  /**
+   * 困难，破「炸 5 不炸 4」：对手剩 4 张、记牌推算这 4 张不可能是炸弹（炸了他也反炸不了）时，
+   * 炸了之后自己剩不超过这么多手就炸，不让他出牌。0 表示不破例（照套路）。
+   */
+  readonly safeFourBombHands: number;
   /** 困难：炸了之后还剩超过这么多手时，推算对手可能有更大的炸弹就先不炸 */
   readonly overBombCheckHands: number;
   /** 队友的牌最大时：压过队友后剩下不超过这么多手（能很快走完）才压 */
@@ -68,6 +73,7 @@ export const DEFAULT_BOT_PARAMS: BotParams = {
   smallTableMax: 10,
   bombAt: URGENT_AT,
   bombFinishHands: 2,
+  safeFourBombHands: 0,
   overBombCheckHands: 1,
   overtakePartnerHands: 1,
   blockNextAt: 2,
@@ -229,6 +235,9 @@ class Thinker {
     const threat = this.bombThreat;
     const urgent = threat !== Infinity;
     const finishSoon = smallest.plan.hands <= this.k.bombFinishHands;
+    if (!urgent && !finishSoon && this.safeFourBomb(smallest)) {
+      return this.play(smallest.p, `对手剩 4 张，推算不可能是炸弹，炸掉不让他出`);
+    }
     if (!urgent && !finishSoon) {
       return this.minOpp === BOMB_ONLY_AT
         ? { move: PASS, reason: '对手剩 4 张，只有炸弹才能一次出完，先不炸（炸 5 不炸 4）' }
@@ -241,6 +250,13 @@ class Thinker {
       smallest.p,
       urgent ? `对手只剩 ${threat} 张，用最小的炸弹抢回主动权` : `炸了之后只剩 ${smallest.plan.hands} 手，可以炸`,
     );
+  }
+
+  /** 破「炸 5 不炸 4」：有对手剩 4 张、那 4 张不可能是炸弹，并且炸了之后自己剩的手数够少 */
+  private safeFourBomb(bomb: Option): boolean {
+    if (!this.hard || bomb.plan.hands > this.k.safeFourBombHands) return false;
+    const four = this.opponents.some((s) => this.view.counts[s] === BOMB_ONLY_AT);
+    return four && !couldBeBombOf(this.memory, BOMB_ONLY_AT);
   }
 
   // ---------- 先出 ----------

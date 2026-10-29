@@ -15,6 +15,7 @@ export const BOUNDS: Record<ParamKey, readonly [number, number]> = {
   smallTableMax: [2, 17],
   bombAt: [0, 15],
   bombFinishHands: [0, 6],
+  safeFourBombHands: [0, 12],
   overBombCheckHands: [0, 6],
   overtakePartnerHands: [0, 4],
   blockNextAt: [0, 10],

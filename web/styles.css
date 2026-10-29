@@ -61,36 +61,35 @@
 }
 
 /*
- * 春节红金皮肤（玩家在首页、房间页切换，存在本机）：漆器红木桌沿、正红丝绒台呢配淡金窗棂纹，
- * 纸牌不变；红桌上的印章和主要按钮改成金底深红字，不然会和台呢混在一起。
+ * 月色皮肤（玩家在首页、房间页切换，存在本机）：夜色深蓝的桌沿、靛青台呢上撒着淡淡的星点，
+ * 月白银灰代替铜金；纸牌和朱红印章不变（红印在深蓝上照样醒目）。主要按钮是月白底深蓝字。
  */
-:root[data-skin="spring"] {
-  --wood: #5e1212;
-  --wood-light: #7d1c1a;
-  --wood-dark: #2c0707;
-  --felt: #a11d1f;
-  --felt-light: #c22d2a;
-  --felt-dark: #6b0f12;
-  --paper: #fbf3e2;
-  --paper-shade: #f0e2c4;
-  --parchment: #fff1d6;
-  --parchment-soft: rgba(255, 241, 214, 0.72);
-  --brass: #ffd36b;
-  --brass-dark: #b07d22;
-  --team0: #8fd0ff;
-  --team1: #ffb15c;
-  --stamp: #d9a53c;
-  --stamp-text: #6a0f10;
-  --primary: #e3b14a;
-  --primary-edge: #f3cf76;
-  --primary-text: #5a0c0c;
-  --primary-shadow: #8a5a12;
-  --primary-hover: #f0c160;
-  --panel-top: #6e1616;
-  --panel-bottom: #3e0a0a;
+:root[data-skin="moon"] {
+  --wood: #1c2340;
+  --wood-light: #2a3358;
+  --wood-dark: #0c1022;
+  --felt: #1d2c52;
+  --felt-light: #2d4174;
+  --felt-dark: #0f1834;
+  --parchment: #e9edf7;
+  --parchment-soft: rgba(233, 237, 247, 0.66);
+  --brass: #e8dfc0;
+  --brass-dark: #8a8fa8;
+  --team0: #8fc4ff;
+  --team1: #f0c27a;
+  --primary: #e6e3d6;
+  --primary-edge: #f6f3e8;
+  --primary-text: #1a2244;
+  --primary-shadow: #8c8a80;
+  --primary-hover: #f6f3e8;
+  --panel-top: #26305a;
+  --panel-bottom: #151c38;
   --felt-pattern:
-    repeating-linear-gradient(0deg, rgba(255, 215, 120, 0.07) 0 1px, transparent 1px 28px),
-    repeating-linear-gradient(90deg, rgba(255, 215, 120, 0.07) 0 1px, transparent 1px 28px);
+    radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.35) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 63% 14%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 82% 61%, rgba(255, 255, 255, 0.3) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 37% 77%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 76% 18%, rgba(248, 244, 225, 0.12), transparent 28%);
 }
 
 /* 每个元素都声明：不响应双击缩放（iOS 不一定从祖先元素继承这个设置）；手牌区另外设成 none */

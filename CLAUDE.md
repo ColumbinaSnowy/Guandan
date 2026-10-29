@@ -118,6 +118,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | 第三阶段 | 完整游戏界面、理牌（锁定组）、手机横屏适配、机器人分三个难度、手动进贡 | `a0d68c6`，打了标签 `v1.0` |
 | v2.0 | 服务器托管联机、观战位、看队友手牌、单独解锁、出牌特效等（见下） | `5834c6a`，标签 `v2.0`，GitHub Release 附整合包 `guandan-v2.0.zip`（web/、server.cjs、setup.sh、安装说明） |
 | v2.1 | 头像（写实风、卡通风各 5 个） | `a6098fe`，标签 `v2.1`，GitHub Release 附 `guandan-v2.1.zip` |
+| v2.2 | 三套皮肤（茶馆、月色、新春金色），各有配套纸牌 | `b71b1fc`，标签 `v2.2`，GitHub Release 附 `guandan-v2.2.zip` |
 
 发新版整合包：打标签推上去，把 dist/、dist-server/server.cjs、deploy/setup.sh 和安装说明打成 zip，用 GitHub API 建 Release 并上传附件（没装 gh；令牌用 Git Bash 里的 `git credential fill` 取，PowerShell 5.1 管道会弄坏它的输入）。打包前检查里面没有密码、私钥、服务器 IP。
 

@@ -29,9 +29,16 @@
   /* 两队 */
   --team0: #5b8fc2;
   --team1: #d39a45;
-  /* 牌面 */
+  /* 纸牌：每套皮肤都有配套的牌面 */
   --card-red: #b3261e;
   --card-black: var(--ink);
+  --card-hi: #fbf7ec;
+  --card-face: var(--paper);
+  --card-lo: var(--paper-shade);
+  --card-border: #cfc2a5;
+  /* 牌面上的装饰（叠在纸色上面）和内框线 */
+  --card-art: none;
+  --card-frame: none;
   /* 印章（级牌、报牌、名次、拟声字）：默认朱红底米色字 */
   --stamp: var(--seal);
   --stamp-text: #fbeee0;
@@ -84,12 +91,64 @@
   --primary-hover: #f6f3e8;
   --panel-top: #26305a;
   --panel-bottom: #151c38;
+  /* 月白纸牌：银灰的纸、深蓝墨、玫红，右上角一弯淡淡的新月 */
+  --card-hi: #fbfcff;
+  --card-face: #eef1f8;
+  --card-lo: #d8deec;
+  --card-border: #a9b2ca;
+  --card-black: #1b2347;
+  --card-red: #b0263a;
+  --card-art:
+    radial-gradient(circle at 87% 15%, #f2f4fa 0 15%, transparent 15.5%),
+    radial-gradient(circle at 79% 21%, rgba(150, 165, 210, 0.38) 0 17%, transparent 17.5%);
+  --card-frame: 1px solid rgba(130, 145, 190, 0.45);
   --felt-pattern:
     radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.35) 0 1px, transparent 1.5px),
     radial-gradient(circle at 63% 14%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.5px),
     radial-gradient(circle at 82% 61%, rgba(255, 255, 255, 0.3) 0 1px, transparent 1.5px),
     radial-gradient(circle at 37% 77%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.5px),
     radial-gradient(circle at 76% 18%, rgba(248, 244, 225, 0.12), transparent 28%);
+}
+
+/*
+ * 新春金色皮肤：漆器红木桌沿、正红丝绒台呢配淡金窗棂纹；红桌上的印章和主要按钮改成金底深红字，
+ * 不然会和台呢混在一起。纸牌是暖金色的纸、细红线内框，左下和右上各一枚淡金铜钱纹。
+ */
+:root[data-skin="spring"] {
+  --wood: #5e1212;
+  --wood-light: #7d1c1a;
+  --wood-dark: #2c0707;
+  --felt: #a11d1f;
+  --felt-light: #c22d2a;
+  --felt-dark: #6b0f12;
+  --parchment: #fff1d6;
+  --parchment-soft: rgba(255, 241, 214, 0.72);
+  --brass: #ffd36b;
+  --brass-dark: #b07d22;
+  --team0: #8fd0ff;
+  --team1: #ffb15c;
+  --stamp: #d9a53c;
+  --stamp-text: #6a0f10;
+  --primary: #e3b14a;
+  --primary-edge: #f3cf76;
+  --primary-text: #5a0c0c;
+  --primary-shadow: #8a5a12;
+  --primary-hover: #f0c160;
+  --panel-top: #6e1616;
+  --panel-bottom: #3e0a0a;
+  --felt-pattern:
+    repeating-linear-gradient(0deg, rgba(255, 215, 120, 0.07) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(90deg, rgba(255, 215, 120, 0.07) 0 1px, transparent 1px 28px);
+  --card-hi: #fffaea;
+  --card-face: #fbefcf;
+  --card-lo: #efd79c;
+  --card-border: #c39a3e;
+  --card-black: #2a1410;
+  --card-red: #c0161c;
+  --card-art:
+    radial-gradient(circle at 14% 90%, transparent 0 3.5%, rgba(205, 150, 45, 0.4) 4% 9%, transparent 9.5%),
+    radial-gradient(circle at 88% 9%, transparent 0 2.5%, rgba(205, 150, 45, 0.3) 3% 6.5%, transparent 7%);
+  --card-frame: 1px solid rgba(192, 22, 28, 0.5);
 }
 
 /* 每个元素都声明：不响应双击缩放（iOS 不一定从祖先元素继承这个设置）；手牌区另外设成 none */
@@ -337,7 +396,9 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .avatar-choice.on { box-shadow: 0 0 0 3px var(--brass), 0 0 0 5px rgba(212, 173, 98, 0.35); }
 .avatar-choice:focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
 .me-avatar { display: inline-flex; align-items: center; gap: 6px; }
-.skin-toggle.on { color: var(--brass); border-color: var(--brass-dark); }
+.skin-toggle { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* 按钮前面的小圆点就是当前这套皮肤的台呢颜色 */
+.skin-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--felt-light); box-shadow: 0 0 0 1.5px var(--brass); }
 /* 首页卡片是绿色台呢，标题用浅色（弹窗里是米色纸面，用默认的深色） */
 .home .pick-title, .home .avatar-row-title { color: var(--parchment-soft); }
 .join-row { display: flex; gap: 8px; }
@@ -620,12 +681,21 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   width: var(--cw);
   height: var(--ch);
   border-radius: calc(var(--cw) * 0.09);
-  background: linear-gradient(170deg, #fbf7ec 0%, var(--paper) 60%, var(--paper-shade) 100%);
-  border: 1px solid #cfc2a5;
+  background: var(--card-art), linear-gradient(170deg, var(--card-hi) 0%, var(--card-face) 60%, var(--card-lo) 100%);
+  border: 1px solid var(--card-border);
   box-shadow: -1px 1px 2px rgba(0, 0, 0, 0.35);
   position: relative;
   overflow: hidden;
   flex: none;
+}
+/* 内框线（茶馆皮肤没有） */
+.card::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--cw) * 0.035);
+  border: var(--card-frame);
+  border-radius: calc(var(--cw) * 0.06);
+  pointer-events: none;
 }
 .card.red { color: var(--card-red); }
 .card.black { color: var(--card-black); }

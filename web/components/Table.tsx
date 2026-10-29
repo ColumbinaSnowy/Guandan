@@ -40,6 +40,7 @@ import { toast } from '../toast';
 import { CardRow, CardView, SUIT_SYMBOLS } from './Card';
 import { Hand, groupTitle } from './Hand';
 import { AvatarBadge } from './Avatar';
+import { SkinToggle } from './SkinToggle';
 import { EFFECT_MS, PlayEffect, SHAKES, effectFor, type PlayEffectData } from './PlayEffect';
 import { Settlement } from './Settlement';
 
@@ -687,6 +688,7 @@ function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
       <div class="spacer" />
       <div class="room-chip round-no">第 {view.roundNo} 局</div>
       <div class="room-chip">房间 {view.code}</div>
+      <SkinToggle class="btn small ghost" />
       <button class="btn small ghost" onClick={onLeave}>
         离开
       </button>

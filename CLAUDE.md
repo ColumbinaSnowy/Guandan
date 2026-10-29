@@ -145,6 +145,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 - 头像（`Avatar.tsx`，内联 SVG）：写实风 r1-r5（老先生、姑娘、小伙子、阿姨、大叔），卡通风 c1-c5（熊猫、橘猫、双马尾、棒球帽、蛋仔）。
   - 首页选，存在 localStorage（第一次随机给一个）；房间页右上角「换头像」随时换，进房和重连时带上。
   - 编号定义在 `src/game/avatars.ts`，服务器只认这 10 个；不认识的头像在进房消息里忽略、换头像消息直接丢弃。机器人没有头像，显示「机」。
+- 皮肤（`web/skin.ts`、`SkinToggle.tsx`）：茶馆（默认）、月色、新春金色三套，每套有配套的牌桌和纸牌（`--card-*` 变量）。首页、房间页、牌桌顶部栏都有切换按钮，依次轮换，只存在本机 localStorage。
 
 ## 用户确认过的规则
 

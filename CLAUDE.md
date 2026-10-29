@@ -38,6 +38,7 @@ web/                 Preact 界面（Vite 的 root），tsconfig.web.json 单独
 tests/               Vitest 单元测试（引擎、房间、协议、AI、提示；tests/server 真的起服务器、用 WebSocket 连）
 e2e/                 浏览器界面测试（npm run e2e）
 scripts/             simulate.ts 机器人对打统计，diagnose.ts 排查用
+training/            训练 AI：PLAN.md 总体计划；evolve/ 规则机器人参数进化（CMA-ES，复式对局，多线程，温度保护），用法见 evolve/README.md
 deploy/              setup.sh 服务器一键安装，upload.ps1 构建并上传网页和游戏服务器
 ```
 
@@ -67,13 +68,14 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | 命令 | 作用 |
 | --- | --- |
 | `npm run dev` | 本地开发：网页和游戏服务器都在 http://localhost:5173（WebSocket 是 /ws/） |
-| `npm test` | 运行全部单元测试（目前 252 个，全部通过） |
+| `npm test` | 运行全部单元测试（目前 262 个，全部通过） |
 | `npm run typecheck` | 分别检查引擎（tsconfig.json）、界面（tsconfig.web.json）、服务器（tsconfig.server.json） |
 | `npm run simulate` | 机器人对打多局，看胜率和各难度表现 |
 | `npm run build` | 网页构建到 dist/ |
 | `npm run build:server` | 游戏服务器打包成一个文件 dist-server/server.cjs（esbuild，目标 Node 18） |
 | `npm run serve` | 本机运行打包好的游戏服务器（PORT、HOST、DATA_DIR 环境变量） |
 | `npm run e2e` | 界面测试（见下面） |
+| `npm run evolve -- run --name r1` | 参数进化（要先以管理员身份运行 LibreHardwareMonitor 读 CPU 温度），见 `training/evolve/README.md` |
 
 ### 测试用的地址参数
 
@@ -203,6 +205,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 - 三个难度：简单、普通、困难。
 - 一般不压队友的牌。例外：为了不让下家出牌时，会压。
+- 普通、困难的阈值和权重在 `BotParams`（`src/game/ai/strategy.ts`），默认值等于原来写死的数。参数进化调的就是这些；进化出来的参数要和用户确认后才接到线上。
 - **炸5不炸4：** 对手剩 4 张时一般不急着炸。原因是 4 张牌只有炸弹能一次出完。
 
 ## 服务器部署

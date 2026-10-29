@@ -24,6 +24,59 @@ export const HELP_PARTNER_AT = 5;
 /** 牌桌上出过的牌少于这个数时算「局面早期」 */
 const EARLY_PLAYED = 30;
 
+/**
+ * 普通 / 困难机器人里可以调的阈值和权重（参数进化 training/evolve 调的就是这些）。
+ * 默认值就是原来写死的数，不传参数时行为和以前完全一样。
+ * 「炸 5 不炸 4」（BOMB_ONLY_AT）是用户定的规则，不在这里，不参与调参。
+ */
+export interface BotParams {
+  /** 跟对手的牌：对手剩这么多张或更少时，才肯拆炸弹、同花顺、顺子去压 */
+  readonly breakAt: number;
+  /** 跟对手的牌：对手剩这么多张或更少时，才肯用王和级牌压对手的小牌 */
+  readonly bigCardsAt: number;
+  /** 跟对手的牌：对手剩这么多张或更少时，才肯压了之后手牌变散（手数变多） */
+  readonly looseAt: number;
+  /** 不急时，压了之后手数最多比现在多几手 */
+  readonly extraHands: number;
+  /** 对手出的牌不超过这个牌值算「小牌」，不急时不用王和级牌压 */
+  readonly smallTableMax: number;
+  /** 对手剩这么多张或更少（剩 4 张除外）时，为他用炸弹 */
+  readonly bombAt: number;
+  /** 炸了之后自己剩下不超过这么多手，对手不急也炸 */
+  readonly bombFinishHands: number;
+  /** 困难：炸了之后还剩超过这么多手时，推算对手可能有更大的炸弹就先不炸 */
+  readonly overBombCheckHands: number;
+  /** 队友的牌最大时：压过队友后剩下不超过这么多手（能很快走完）才压 */
+  readonly overtakePartnerHands: number;
+  /** 队友的牌最大时：下家对手剩这么多张或更少就顶住不让他接 */
+  readonly blockNextAt: number;
+  /** 先出：剩这么多手以内时，先出别人压不住的牌 */
+  readonly sureLeadHands: number;
+  /** 先出：队友剩这么多张或更少时，出小牌让他接 */
+  readonly helpPartnerAt: number;
+  /** 先出时给每手牌打分（分低的先出）：不是单张、对子的加几分 */
+  readonly leadLoosePenalty: number;
+  /** 先出时打分：对手都没接过这种牌型的减几分 */
+  readonly leadBlockedBonus: number;
+}
+
+export const DEFAULT_BOT_PARAMS: BotParams = {
+  breakAt: URGENT_AT,
+  bigCardsAt: URGENT_AT,
+  looseAt: URGENT_AT,
+  extraHands: 0,
+  smallTableMax: 10,
+  bombAt: URGENT_AT,
+  bombFinishHands: 2,
+  overBombCheckHands: 1,
+  overtakePartnerHands: 1,
+  blockNextAt: 2,
+  sureLeadHands: 3,
+  helpPartnerAt: HELP_PARTNER_AT,
+  leadLoosePenalty: 1,
+  leadBlockedBonus: 5,
+};
+
 const topValue = (p: Pattern, level: number) => Math.max(...p.cards.map((c) => cardValue(c, level)));
 const isBig = (c: Card, level: number) => cardValue(c, level) >= LEVEL_VALUE;
 
@@ -45,6 +98,7 @@ class Thinker {
   constructor(
     private readonly view: BotView,
     private readonly hard: boolean,
+    private readonly k: BotParams = DEFAULT_BOT_PARAMS,
   ) {
     const { seat, counts } = view;
     this.partner = partnerOf(seat);
@@ -111,18 +165,21 @@ class Thinker {
     const nonBombs = options.filter((o) => !isBomb(o.p));
     let candidates = nonBombs;
     let why = '';
-    if (!this.urgent) {
+    const k = this.k;
+    if (this.minOpp > k.breakAt) {
       const keep = candidates.filter((o) => !o.breaks);
       if (candidates.length > 0 && keep.length === 0) why = '只有拆散炸弹、同花顺或顺子才能压，过牌';
       candidates = keep;
-      // 对手的牌很小：不为了压它用掉王和级牌
-      if (topValue(table!.pattern, level) <= 10) {
-        const small = candidates.filter((o) => !o.p.cards.some((c) => isBig(c, level)));
-        if (candidates.length > 0 && small.length === 0) why = '对手的牌很小，不用王和级牌去压，保留大牌';
-        candidates = small;
-      }
-      // 压了不能让手牌变得更散（多出一手），否则不值得
-      const fine = candidates.filter((o) => o.plan.hands <= this.plan.hands);
+    }
+    // 对手的牌很小：不为了压它用掉王和级牌
+    if (this.minOpp > k.bigCardsAt && topValue(table!.pattern, level) <= k.smallTableMax) {
+      const small = candidates.filter((o) => !o.p.cards.some((c) => isBig(c, level)));
+      if (candidates.length > 0 && small.length === 0) why = '对手的牌很小，不用王和级牌去压，保留大牌';
+      candidates = small;
+    }
+    // 压了不能让手牌变得更散（多出一手），否则不值得
+    if (this.minOpp > k.looseAt) {
+      const fine = candidates.filter((o) => o.plan.hands <= this.plan.hands + k.extraHands);
       if (candidates.length > 0 && fine.length === 0) why = '压了会把手牌拆散（多出一手），过牌';
       candidates = fine;
     }
@@ -140,10 +197,10 @@ class Thinker {
 
   /** 队友的牌目前最大：一般不压 */
   private followPartner(options: readonly Option[]): BotDecision {
-    const runOut = options.filter((o) => !isBomb(o.p) && o.plan.hands <= 1);
+    const runOut = options.filter((o) => !isBomb(o.p) && o.plan.hands <= this.k.overtakePartnerHands);
     if (runOut.length > 0) return this.play(this.cheapest(runOut).p, '压过队友后剩下的牌能一手出完');
     const next = nextActiveSeat(this.view.counts, this.view.seat);
-    if (teamOf(next) !== teamOf(this.view.seat) && this.view.counts[next] <= 2) {
+    if (teamOf(next) !== teamOf(this.view.seat) && this.view.counts[next] <= this.k.blockNextAt) {
       const blocks = options.filter((o) => !isBomb(o.p)).sort((a, b) => b.p.rank - a.p.rank);
       if (blocks.length > 0) return this.play(blocks[0].p, `下家只剩 ${this.view.counts[next]} 张，顶住不让他接`);
     }
@@ -156,7 +213,7 @@ class Thinker {
    * 返回快出完、值得为他用炸弹的对手中剩牌最少的张数（没有则为 Infinity）。
    */
   private get bombThreat(): number {
-    const counts = this.opponents.map((s) => this.view.counts[s]).filter((n) => n <= URGENT_AT && n !== BOMB_ONLY_AT);
+    const counts = this.opponents.map((s) => this.view.counts[s]).filter((n) => n <= this.k.bombAt && n !== BOMB_ONLY_AT);
     return Math.min(Infinity, ...counts);
   }
 
@@ -171,13 +228,13 @@ class Thinker {
     // 只在对手快出完、或者炸了自己能很快出完时才炸；局面早期这两条一般都不满足，自然不会炸
     const threat = this.bombThreat;
     const urgent = threat !== Infinity;
-    const finishSoon = smallest.plan.hands <= 2;
+    const finishSoon = smallest.plan.hands <= this.k.bombFinishHands;
     if (!urgent && !finishSoon) {
       return this.minOpp === BOMB_ONLY_AT
         ? { move: PASS, reason: '对手剩 4 张，只有炸弹才能一次出完，先不炸（炸 5 不炸 4）' }
         : null;
     }
-    if (this.hard && !urgent && smallest.plan.hands > 1 && couldBeOverBombed(this.memory, smallest.p, level, rules.straightFlushAboveBombSize)) {
+    if (this.hard && !urgent && smallest.plan.hands > this.k.overBombCheckHands && couldBeOverBombed(this.memory, smallest.p, level, rules.straightFlushAboveBombSize)) {
       return { move: PASS, reason: '推算对手可能有更大的炸弹会反压，先不炸' };
     }
     return this.play(
@@ -194,7 +251,7 @@ class Thinker {
     if (groups.length === 1) return this.play(groups[0], '最后一手，出完');
 
     // 最后几手：先出别人压不住的（拿回出牌权再出下一手）；没有的话下面的默认逻辑会先出小的、最后留一手最大的
-    if (groups.length <= 3) {
+    if (groups.length <= this.k.sureLeadHands) {
       const sure = groups.filter((g) => !isBomb(g) && this.unbeatable(g)).sort((a, b) => comparePlayCost(a, b, level, rules));
       if (sure.length > 0) return this.play(sure[0], `还剩 ${groups.length} 手：先出别人压不住的牌保住主动权`);
     }
@@ -216,7 +273,7 @@ class Thinker {
     }
 
     // 队友快出完：出他可能接得住的小单张、小对子
-    if (counts[this.partner] > 0 && counts[this.partner] <= HELP_PARTNER_AT) {
+    if (counts[this.partner] > 0 && counts[this.partner] <= this.k.helpPartnerAt) {
       const small = candidates
         .filter((g) => (g.type === 'single' || g.type === 'pair') && !likelyCannotBeat(this.memory, this.partner, g))
         .sort((a, b) => topValue(a, level) - topValue(b, level));
@@ -225,9 +282,9 @@ class Thinker {
 
     // 默认：先出最小、最难单独处理的牌；对手都接不住的牌型优先
     const score = (g: Pattern) => {
-      const loose = g.type === 'single' || g.type === 'pair' ? 0 : 1;
+      const loose = g.type === 'single' || g.type === 'pair' ? 0 : this.k.leadLoosePenalty;
       const blocked = this.opponents.length > 0 && this.opponents.every((s) => likelyCannotBeat(this.memory, s, g));
-      return topValue(g, level) + loose - (blocked ? 5 : 0);
+      return topValue(g, level) + loose - (blocked ? this.k.leadBlockedBonus : 0);
     };
     const best = [...candidates].sort((a, b) => score(a) - score(b) || comparePlayCost(a, b, level, rules))[0];
     const blocked = this.opponents.length > 0 && this.opponents.every((s) => likelyCannotBeat(this.memory, s, best));
@@ -235,9 +292,10 @@ class Thinker {
   }
 }
 
-export function decideMove(view: BotView, difficulty: Difficulty): BotDecision {
+/** params 只对普通、困难有效；不传就用默认值 */
+export function decideMove(view: BotView, difficulty: Difficulty, params: BotParams = DEFAULT_BOT_PARAMS): BotDecision {
   if (difficulty === 'easy') return easyDecision(view);
-  return new Thinker(view, difficulty === 'hard').decide();
+  return new Thinker(view, difficulty === 'hard', params).decide();
 }
 
 /** 进贡：同样大的牌里，选拿走后手数最少的那张（例如不拆同花顺） */

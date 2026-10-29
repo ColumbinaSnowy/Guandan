@@ -1,0 +1,5 @@
+{
+  // 训练脚本（Node，可以用 worker_threads、fs 等）；也会顺带检查用到的 src
+  "extends": "../tsconfig.server.json",
+  "include": ["**/*.ts", "../src/**/*.ts"]
+}

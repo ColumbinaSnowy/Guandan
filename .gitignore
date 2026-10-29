@@ -9,3 +9,6 @@ e2e/shots/
 # 服务器打包结果、本地运行时保存的房间
 dist-server/
 rooms/
+# 训练：运行记录、检查点、打包结果
+training/runs/
+training/.build/

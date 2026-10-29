@@ -12,10 +12,11 @@
     "test:watch": "vitest",
     "simulate": "vite-node -c vitest.config.ts scripts/simulate.ts",
     "diagnose": "vite-node -c vitest.config.ts scripts/diagnose.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p training/tsconfig.json",
     "e2e": "node e2e/run.mjs",
     "build:server": "esbuild server/cli.ts --bundle --platform=node --target=node18 --format=cjs --outfile=dist-server/server.cjs --external:bufferutil --external:utf-8-validate",
-    "serve": "node dist-server/server.cjs"
+    "serve": "node dist-server/server.cjs",
+    "evolve": "esbuild training/evolve/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=training/.build/evolve.mjs --log-level=warning && node training/.build/evolve.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.17.6",

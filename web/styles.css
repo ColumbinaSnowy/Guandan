@@ -32,6 +32,20 @@
   /* 牌面 */
   --card-red: #b3261e;
   --card-black: var(--ink);
+  /* 印章（级牌、报牌、名次、拟声字）：默认朱红底米色字 */
+  --stamp: var(--seal);
+  --stamp-text: #fbeee0;
+  /* 主要按钮 */
+  --primary: var(--seal);
+  --primary-edge: var(--seal-light);
+  --primary-text: #fff6ea;
+  --primary-shadow: #7d1f19;
+  --primary-hover: #c23a31;
+  /* 座位木牌 */
+  --panel-top: #5c3b25;
+  --panel-bottom: #3f2717;
+  /* 台呢表面的织纹 */
+  --felt-pattern: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.012) 0 2px, transparent 2px 4px);
 
   --font-ui: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
   --font-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
@@ -44,6 +58,39 @@
     repeating-linear-gradient(88deg, rgba(255, 220, 180, 0.04) 0 1px, transparent 1px 13px),
     linear-gradient(180deg, var(--wood-light), var(--wood) 45%, var(--wood-dark));
   color-scheme: dark;
+}
+
+/*
+ * 春节红金皮肤（玩家在首页、房间页切换，存在本机）：漆器红木桌沿、正红丝绒台呢配淡金窗棂纹，
+ * 纸牌不变；红桌上的印章和主要按钮改成金底深红字，不然会和台呢混在一起。
+ */
+:root[data-skin="spring"] {
+  --wood: #5e1212;
+  --wood-light: #7d1c1a;
+  --wood-dark: #2c0707;
+  --felt: #a11d1f;
+  --felt-light: #c22d2a;
+  --felt-dark: #6b0f12;
+  --paper: #fbf3e2;
+  --paper-shade: #f0e2c4;
+  --parchment: #fff1d6;
+  --parchment-soft: rgba(255, 241, 214, 0.72);
+  --brass: #ffd36b;
+  --brass-dark: #b07d22;
+  --team0: #8fd0ff;
+  --team1: #ffb15c;
+  --stamp: #d9a53c;
+  --stamp-text: #6a0f10;
+  --primary: #e3b14a;
+  --primary-edge: #f3cf76;
+  --primary-text: #5a0c0c;
+  --primary-shadow: #8a5a12;
+  --primary-hover: #f0c160;
+  --panel-top: #6e1616;
+  --panel-bottom: #3e0a0a;
+  --felt-pattern:
+    repeating-linear-gradient(0deg, rgba(255, 215, 120, 0.07) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(90deg, rgba(255, 215, 120, 0.07) 0 1px, transparent 1px 28px);
 }
 
 /* 每个元素都声明：不响应双击缩放（iOS 不一定从祖先元素继承这个设置）；手牌区另外设成 none */
@@ -113,15 +160,15 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   font-family: var(--font-serif);
   font-weight: 900;
   line-height: 1;
-  color: #fbeee0;
+  color: var(--stamp-text);
   background:
     radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.14), transparent 45%),
     radial-gradient(circle at 75% 80%, rgba(0, 0, 0, 0.12), transparent 50%),
-    var(--seal);
+    var(--stamp);
   border-radius: 3px;
   padding: 0.22em 0.32em;
   /* 双线边框：外圈红、内圈细白线 */
-  box-shadow: inset 0 0 0 1.5px rgba(251, 238, 224, 0.8), inset 0 0 0 3px var(--seal);
+  box-shadow: inset 0 0 0 1.5px rgba(251, 238, 224, 0.8), inset 0 0 0 3px var(--stamp);
   transform: rotate(-5deg);
   white-space: nowrap;
 }
@@ -152,13 +199,13 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: 0.38; cursor: default; }
 .btn.primary {
-  background: var(--seal);
-  border-color: var(--seal-light);
-  color: #fff6ea;
+  background: var(--primary);
+  border-color: var(--primary-edge);
+  color: var(--primary-text);
   font-weight: 700;
-  box-shadow: 0 2px 0 #7d1f19;
+  box-shadow: 0 2px 0 var(--primary-shadow);
 }
-.btn.primary:hover:not(:disabled) { background: #c23a31; }
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
 .btn.small { padding: 4px 10px; min-height: 32px; font-size: 13px; }
 .btn.big { padding: 10px 30px; min-height: 46px; font-size: 17px; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--parchment-soft); }
@@ -291,6 +338,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .avatar-choice.on { box-shadow: 0 0 0 3px var(--brass), 0 0 0 5px rgba(212, 173, 98, 0.35); }
 .avatar-choice:focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
 .me-avatar { display: inline-flex; align-items: center; gap: 6px; }
+.skin-toggle.on { color: var(--brass); border-color: var(--brass-dark); }
 /* 首页卡片是绿色台呢，标题用浅色（弹窗里是米色纸面，用默认的深色） */
 .home .pick-title, .home .avatar-row-title { color: var(--parchment-soft); }
 .join-row { display: flex; gap: 8px; }
@@ -353,7 +401,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   height: 50%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 40%, var(--felt-light), var(--felt) 60%, var(--felt-dark));
+  background: var(--felt-pattern), radial-gradient(ellipse at 50% 40%, var(--felt-light), var(--felt) 60%, var(--felt-dark));
   box-shadow: 0 0 0 10px var(--wood-dark), 0 0 0 12px rgba(212, 173, 98, 0.35), inset 0 8px 30px rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
@@ -370,7 +418,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   width: 196px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #5c3b25, #3f2717);
+  background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
   border: 1px solid var(--brass-dark);
   border-top: 4px solid var(--team);
   text-align: center;
@@ -419,7 +467,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   margin: 0 12px 4px;
   border-radius: 26px;
   background:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.012) 0 2px, transparent 2px 4px),
+    var(--felt-pattern),
     radial-gradient(ellipse at 50% 45%, var(--felt-light) 0%, var(--felt) 55%, var(--felt-dark) 100%);
   box-shadow:
     0 0 0 2px rgba(212, 173, 98, 0.28),
@@ -435,7 +483,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
   gap: 8px;
   padding: 6px 12px 6px 8px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #5c3b25, #3f2717);
+  background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
   border: 1px solid var(--brass-dark);
   min-width: 150px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
@@ -763,7 +811,7 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .modal .muted { color: var(--ink-soft); }
 .modal .btn { color: var(--ink); border-color: rgba(42, 33, 27, 0.3); background: transparent; }
 .modal .btn:hover:not(:disabled) { background: rgba(42, 33, 27, 0.06); }
-.modal .btn.primary { color: #fff6ea; background: var(--seal); border-color: var(--seal); }
+.modal .btn.primary { color: var(--primary-text); background: var(--primary); border-color: var(--primary); }
 .modal .btn.ghost { border-color: transparent; color: var(--ink-soft); }
 .modal-title { font-family: var(--font-serif); font-size: 20px; font-weight: 900; text-align: center; }
 .context-menu {

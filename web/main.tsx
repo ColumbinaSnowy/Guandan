@@ -1,5 +1,6 @@
 import { render } from 'preact';
 import { App } from './app';
+import { applySkin, savedSkin } from './skin';
 import './styles.css';
 
 /**
@@ -50,4 +51,6 @@ if (isIOS) {
   });
 }
 
+// 先换好皮肤再画界面，打开时不会闪一下默认颜色
+applySkin(savedSkin(), false);
 render(<App />, document.getElementById('app')!);

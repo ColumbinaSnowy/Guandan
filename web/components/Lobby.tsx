@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { DIFFICULTY_NAMES, type ClientMessage, type Difficulty, type PlayerView, type Seat, type SeatView } from '../../src';
 import { saveAvatar } from '../storage';
 import { AvatarBadge, AvatarPicker } from './Avatar';
+import { SkinToggle } from './SkinToggle';
 
 const SEAT_POSITIONS = ['bottom', 'right', 'top', 'left'] as const;
 const TURN_OPTIONS = [15, 30, 45, 60, 0];
@@ -31,6 +32,7 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
         </div>
         <div class="muted">把房间号告诉朋友，他们在首页输入即可加入</div>
         <div class="spacer" />
+        <SkinToggle />
         <button class="btn small me-avatar" onClick={() => setPicking(true)} aria-label="换头像">
           <AvatarBadge avatar={me.avatar} name={me.name} class="avatar mini" />
           换头像

@@ -1,0 +1,249 @@
+<title>掼蛋规则速查</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* 布局：木桌上铺几张米白纸，每张纸讲一件事；宽屏两列，手机一列。整页只用游戏本身的一套深色木桌配色。 */
+  :root {
+    --wood: #2e1b10;
+    --wood-mid: #4a2e1c;
+    --paper: #f6efe0;
+    --paper-shade: #e6dbc4;
+    --ink: #2a211b;
+    --ink-soft: #6b5d4f;
+    --seal: #b5322a;
+    --red: #b3261e;
+    --brass: #d4ad62;
+    --felt: #1f4a3a;
+    --on-wood: #efe6d2;
+    --on-wood-soft: rgba(239, 230, 210, 0.7);
+    --font-display: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+    --font-body: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    --font-index: Georgia, "Times New Roman", serif;
+    color-scheme: dark;
+  }
+  body {
+    background:
+      repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 7px),
+      linear-gradient(180deg, var(--wood-mid), var(--wood) 60%);
+    background-color: var(--wood);
+    color: var(--on-wood);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.7;
+  }
+  .page {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding-block: 40px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+
+  /* ---------- 抬头 ---------- */
+  header { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; margin-bottom: 32px; }
+  .logo {
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 64px; height: 96px; border-radius: 6px; background: var(--seal); color: #fbeee0;
+    font-family: var(--font-display); font-weight: 900; font-size: 30px; line-height: 1.15;
+    box-shadow: inset 0 0 0 3px #b5322a, inset 0 0 0 5px rgba(240, 190, 180, 0.6), 0 6px 14px rgba(0, 0, 0, 0.4);
+    transform: rotate(-4deg); flex: none;
+  }
+  .head-text { flex: 1; min-width: 0; }
+  h1 { font-family: var(--font-display); font-size: clamp(30px, 6vw, 44px); line-height: 1.2; margin: 0 0 6px; letter-spacing: 0.04em; text-wrap: balance; }
+  .lede { margin: 0; color: var(--on-wood-soft); max-width: 40em; }
+  .play {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 6px;
+    background: var(--seal); color: #fbeee0; font-weight: 700; text-decoration: none; white-space: nowrap;
+    box-shadow: 0 4px 0 #7d1d17;
+  }
+  .play:hover { background: #c43a31; }
+  .play:focus-visible, a:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+
+  /* ---------- 纸 ---------- */
+  .sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+  .sheet {
+    background: linear-gradient(180deg, var(--paper), #f1e8d6);
+    color: var(--ink); border-radius: 4px; padding: 22px 24px 24px; min-width: 0;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 10px 24px rgba(0, 0, 0, 0.35);
+  }
+  .sheet.wide { grid-column: 1 / -1; }
+  h2 {
+    font-family: var(--font-display); font-size: 22px; margin: 0 0 12px; display: flex; align-items: baseline; gap: 10px;
+  }
+  h2 small { font-family: var(--font-body); font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+  h3 { font-size: 15px; margin: 16px 0 6px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0; padding-left: 1.2em; }
+  li { margin: 4px 0; }
+  li::marker { color: var(--seal); }
+  b { color: var(--ink); }
+  .note { font-size: 13px; color: var(--ink-soft); margin-top: 10px; }
+
+  /* ---------- 小纸牌 ---------- */
+  .c {
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    width: 30px; height: 42px; padding-top: 3px; margin: 2px 1px; border-radius: 4px;
+    background: #fffaf0; border: 1px solid #d8cbb0; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    font-family: var(--font-index); font-weight: 700; font-size: 14px; line-height: 1.1; color: var(--ink);
+    vertical-align: middle;
+  }
+  .c i { font-style: normal; font-size: 13px; }
+  .c.r { color: var(--red); }
+  .c.j { font-family: var(--font-display); font-size: 12px; padding-top: 6px; letter-spacing: 0; }
+  .c.lv { box-shadow: 0 0 0 2px var(--brass), 0 1px 2px rgba(0, 0, 0, 0.18); }
+  .c.wild { background: #fff1e8; box-shadow: 0 0 0 2px var(--seal); }
+  .cards { display: inline-flex; flex-wrap: wrap; align-items: center; }
+  .gt { color: var(--ink-soft); margin: 0 3px; font-size: 13px; }
+
+  /* ---------- 牌型表 ---------- */
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 520px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--paper-shade); vertical-align: middle; }
+  th { font-size: 13px; color: var(--ink-soft); font-weight: 600; }
+  td:first-child { font-weight: 700; white-space: nowrap; }
+  tr.bomb td:first-child { color: var(--seal); }
+
+  /* ---------- 炸弹阶梯 ---------- */
+  .ladder { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: 4px 0 6px; }
+  .step {
+    flex: 1 1 88px; min-width: 0; border-radius: 4px; padding: 8px 6px; text-align: center; font-size: 13px;
+    background: rgba(31, 74, 58, calc(0.1 + var(--k) * 0.11)); color: var(--ink);
+  }
+  .step b { display: block; font-family: var(--font-display); font-size: 16px; }
+  .step.top { background: var(--seal); color: #fbeee0; }
+  .step.top b { color: #fbeee0; }
+  .axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); }
+
+  /* ---------- 升级表 ---------- */
+  .ups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0 4px; }
+  .up { text-align: center; border: 1px solid var(--paper-shade); border-radius: 4px; padding: 10px 4px; }
+  .up b { display: block; font-family: var(--font-index); font-size: 26px; color: var(--seal); line-height: 1.2; }
+  .up span { font-size: 13px; color: var(--ink-soft); }
+
+  .stamp {
+    display: inline-block; font-family: var(--font-display); font-weight: 900; font-size: 13px; color: var(--seal);
+    border: 1.5px solid var(--seal); border-radius: 3px; padding: 0 5px; transform: rotate(-3deg); margin-left: 4px;
+  }
+
+  footer { margin-top: 30px; text-align: center; color: var(--on-wood-soft); font-size: 13px; }
+  footer a { color: var(--brass); }
+
+  @media (max-width: 720px) {
+    .sheets { grid-template-columns: minmax(0, 1fr); }
+    .sheet { padding: 18px 16px 20px; }
+    .ups { gap: 6px; }
+  }
+</style>
+
+<div class="page">
+  <header>
+    <div class="logo" aria-hidden="true"><span>掼</span><span>蛋</span></div>
+    <div class="head-text">
+      <h1>掼蛋规则速查</h1>
+      <p class="lede">两副牌、四个人、对家是队友。下面是网页版掼蛋用的规则，打牌时忘了哪条，翻到这里看一眼。</p>
+    </div>
+    <a class="play" href="https://game.520guandan.com" target="_blank" rel="noopener">去开一桌</a>
+  </header>
+
+  <div class="sheets">
+    <section class="sheet">
+      <h2>牌的大小 <small>以打 2 为例</small></h2>
+      <div class="cards" aria-label="从小到大：3 到 A，然后级牌 2，小王，大王">
+        <span class="c">3<i>♠</i></span><span class="gt">‹</span>
+        <span class="c">4<i>♣</i></span><span class="gt">‹</span>
+        <span class="c">…</span><span class="gt">‹</span>
+        <span class="c">K<i>♠</i></span><span class="gt">‹</span>
+        <span class="c r">A<i>♦</i></span><span class="gt">‹</span>
+        <span class="c lv">2<i>♠</i></span><span class="gt">‹</span>
+        <span class="c j">小王</span><span class="gt">‹</span>
+        <span class="c j r">大王</span>
+      </div>
+      <ul>
+        <li>正在打几，几就是<b>级牌</b>，比 A 大，只比大小王小。</li>
+        <li><span class="c wild r">2<i>♥</i></span> <b>红桃级牌是「逢人配」</b>：可以当除大小王以外的任何牌用。</li>
+        <li>顺子、三连对、钢板里，A 可以当 1 用（A2345、AA2233、AAA222）。</li>
+      </ul>
+    </section>
+
+    <section class="sheet">
+      <h2>炸弹谁大</h2>
+      <p>炸弹能压任何普通牌型；炸弹之间按下面排：</p>
+      <div class="ladder">
+        <div class="step" style="--k: 0"><b>4 张</b>炸弹</div>
+        <div class="step" style="--k: 1"><b>5 张</b>炸弹</div>
+        <div class="step" style="--k: 2"><b>同花顺</b></div>
+        <div class="step" style="--k: 3"><b>6 张</b>炸弹</div>
+        <div class="step" style="--k: 4"><b>7 张以上</b>越多越大</div>
+        <div class="step top"><b>四个王</b>天王炸</div>
+      </div>
+      <div class="axis"><span>小</span><span>大</span></div>
+      <p class="note">同样张数的炸弹比点数。同点数的三张加一对，其实是 5 张一样的牌，算 5 张炸弹，不算三带二。</p>
+    </section>
+
+    <section class="sheet wide">
+      <h2>能出的牌型</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>牌型</th><th>例子</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>单张</td><td><span class="cards"><span class="c">9<i>♠</i></span></span></td><td>任意一张</td></tr>
+            <tr><td>对子</td><td><span class="cards"><span class="c">9<i>♠</i></span><span class="c r">9<i>♥</i></span></span></td><td>两张一样的</td></tr>
+            <tr><td>三张</td><td><span class="cards"><span class="c">9<i>♠</i></span><span class="c r">9<i>♥</i></span><span class="c">9<i>♣</i></span></span></td><td>三张一样的</td></tr>
+            <tr><td>三带二</td><td><span class="cards"><span class="c">9<i>♠</i></span><span class="c r">9<i>♥</i></span><span class="c">9<i>♣</i></span><span class="c">5<i>♠</i></span><span class="c r">5<i>♦</i></span></span></td><td>三张加一对，比三张的大小；对子可以是一对王</td></tr>
+            <tr><td>顺子</td><td><span class="cards"><span class="c">5<i>♠</i></span><span class="c r">6<i>♥</i></span><span class="c">7<i>♣</i></span><span class="c r">8<i>♦</i></span><span class="c">9<i>♠</i></span></span></td><td>正好 5 张连着的</td></tr>
+            <tr><td>三连对</td><td><span class="cards"><span class="c">5<i>♠</i></span><span class="c r">5<i>♥</i></span><span class="c">6<i>♣</i></span><span class="c r">6<i>♦</i></span><span class="c">7<i>♠</i></span><span class="c r">7<i>♥</i></span></span></td><td>三个连着的对子</td></tr>
+            <tr><td>钢板</td><td><span class="cards"><span class="c">5<i>♠</i></span><span class="c r">5<i>♥</i></span><span class="c">5<i>♣</i></span><span class="c">6<i>♠</i></span><span class="c r">6<i>♦</i></span><span class="c">6<i>♣</i></span></span></td><td>两个连着的三张</td></tr>
+            <tr class="bomb"><td>炸弹</td><td><span class="cards"><span class="c">9<i>♠</i></span><span class="c r">9<i>♥</i></span><span class="c">9<i>♣</i></span><span class="c r">9<i>♦</i></span></span></td><td>4 张或更多一样的</td></tr>
+            <tr class="bomb"><td>同花顺</td><td><span class="cards"><span class="c">5<i>♠</i></span><span class="c">6<i>♠</i></span><span class="c">7<i>♠</i></span><span class="c">8<i>♠</i></span><span class="c">9<i>♠</i></span></span></td><td>同一花色的顺子</td></tr>
+            <tr class="bomb"><td>四个王</td><td><span class="cards"><span class="c j">小王</span><span class="c j">小王</span><span class="c j r">大王</span><span class="c j r">大王</span></span></td><td>全场最大</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">跟牌要出同一种牌型、同样张数、点数更大；或者直接炸。</p>
+    </section>
+
+    <section class="sheet">
+      <h2>出牌</h2>
+      <ul>
+        <li>轮到你时，压过桌上那手牌，或者「不出」。其他人都不要时，最后出牌的人重新随便出。</li>
+        <li><b>接风</b>：有人出完最后一手，其余人都不要时，由他的<b>对家</b>接着出。</li>
+        <li><b>报牌</b>：剩 10 张及以下时，大家才看得到你还剩几张。</li>
+        <li>先出完的叫头游，然后是二游、三游，最后剩牌的是末游。</li>
+      </ul>
+    </section>
+
+    <section class="sheet">
+      <h2>升级</h2>
+      <p>头游所在的队伍升级，升几级看头游的队友是第几名：</p>
+      <div class="ups">
+        <div class="up"><b>+3</b><span>队友二游（双上）</span></div>
+        <div class="up"><b>+2</b><span>队友三游</span></div>
+        <div class="up"><b>+1</b><span>队友末游</span></div>
+      </div>
+      <p class="note">两队都从 2 开始打，每局打的是上一局头游那队的级。</p>
+    </section>
+
+    <section class="sheet">
+      <h2>过 A <span class="stamp">赢</span></h2>
+      <ul>
+        <li>打到 A 后，在<b>自己队伍的 A 局</b>拿到头游，并且队友<b>不是末游</b>，就过 A，赢下整场。</li>
+        <li>打 A 失败第三次，退回 2。</li>
+        <li>如果第三次失败的这一局，自己队伍正好拿了头游（队友末游），先退回 2 再升 1 级，下一局打自己的 3。</li>
+      </ul>
+    </section>
+
+    <section class="sheet">
+      <h2>进贡和还贡 <small>每局开始前</small></h2>
+      <ul>
+        <li><b>单下</b>：末游向头游进贡一张（三游从不进贡）。</li>
+        <li><b>双下</b>：输的两人都进贡，大的给头游，小的给二游。</li>
+        <li><b>贡牌</b>：必须贡手里最大的牌，但红桃级牌不用贡，改贡第二大的。</li>
+        <li><b>还贡</b>：收到贡的人还一张 10 或更小的牌（不能是王，也不能是级牌）。</li>
+        <li><b>抗贡</b>：进贡的一方手里一共有两张大王，就不用进贡。</li>
+        <li><b>谁先出</b>：有进贡时，向头游进贡的人先出；没进贡或抗贡时，上一局头游先出。</li>
+      </ul>
+      <p class="note">进贡和还贡的牌全桌都看得到。</p>
+    </section>
+  </div>
+
+  <footer>网页版掼蛋：<a href="https://game.520guandan.com" target="_blank" rel="noopener">game.520guandan.com</a>，手机和电脑都能玩，也可以和机器人打。</footer>
+</div>

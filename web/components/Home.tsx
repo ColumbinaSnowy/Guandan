@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { AvatarId } from '../../src';
 import { enterGameMode } from '../orientation';
 import { AvatarImage, AvatarPicker } from './Avatar';
+import { SkinToggle } from './SkinToggle';
 
 interface HomeProps {
   initialName: string;
@@ -118,6 +119,7 @@ export function Home(props: HomeProps) {
           </>
         )}
         {shownError && <div class="error">{shownError}</div>}
+        <SkinToggle class="btn small ghost" />
       </div>
       {/* 服务器地址只在开发时显示，方便调试；玩家用不到 */}
       {import.meta.env.DEV && <div class="net-info">服务器 {props.server}</div>}

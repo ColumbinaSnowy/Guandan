@@ -39,6 +39,8 @@ tests/               Vitest 单元测试（引擎、房间、协议、AI、提�
 e2e/                 浏览器界面测试（npm run e2e）
 scripts/             simulate.ts 机器人对打统计，diagnose.ts 排查用
 training/            训练 AI：PLAN.md 总体计划；evolve/ 规则机器人参数进化（CMA-ES，复式对局，多线程，温度保护），用法见 evolve/README.md
+  engine/            Rust 版规则引擎 guandan_rs（逐模块移植 src/ 的引擎和简单机器人，rayon 多线程，PyO3 的 Python 接口），见 engine/README.md
+  parity/            TypeScript 和 Rust 引擎的一致性测试（npm run parity）
 deploy/              setup.sh 服务器一键安装，upload.ps1 构建并上传网页和游戏服务器
 ```
 
@@ -75,6 +77,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | `npm run build:server` | 游戏服务器打包成一个文件 dist-server/server.cjs（esbuild，目标 Node 18） |
 | `npm run serve` | 本机运行打包好的游戏服务器（PORT、HOST、DATA_DIR 环境变量） |
 | `npm run e2e` | 界面测试（见下面） |
+| `npm run parity` | TypeScript 和 Rust 引擎逐条、逐步对照（约半小时；`-- --quick` 只跑 1%）。要先装好 Rust（`training/engine`） |
 | `npm run evolve -- run --name r1` | 参数进化（要先以管理员身份运行 LibreHardwareMonitor 读 CPU 温度），见 `training/evolve/README.md` |
 
 ### 测试用的地址参数
@@ -109,7 +112,8 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 1. 运行 `npm test` 和 `npm run typecheck`。
 2. 改了界面的话，跑相关的 `npm run e2e -- …`，并看截图，手机布局也要看。
-3. 提交时，把提交说明写进 UTF-8 文件，再用 `git commit -F 文件` 提交。直接在命令行写中文会乱码。
+3. 改了规则引擎（`src/` 的 cards、rules、patterns、compare、search、round、tribute、`game/flow.ts`、`game/bot.ts` 的简单机器人）的话，`training/engine` 的 Rust 版要跟着改，再跑 `npm run parity`。规则以 TypeScript 为准。
+4. 提交时，把提交说明写进 UTF-8 文件，再用 `git commit -F 文件` 提交。直接在命令行写中文会乱码。
 
 ## 完成到哪一步
 

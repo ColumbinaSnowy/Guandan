@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "guandan_rs"
+version = "0.1.0"
+description = "掼蛋规则引擎（Rust 版）的 Python 接口"
+requires-python = ">=3.10"
+
+[tool.maturin]
+features = ["python"]

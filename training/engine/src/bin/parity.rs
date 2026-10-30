@@ -1,0 +1,117 @@
+//! 一致性测试的 Rust 这一半，由 npm run parity 调用（training/parity/main.ts）。
+//!
+//!   parity check <数据目录> <用例>             按块算哈希，和 TypeScript 的比较，结果写到标准输出（JSON）
+//!   parity dump <数据目录> <用例> <块号> <文件>  把某一块的标准输出逐行写到文件，用来找第一处不同
+//!   用例：identify enumerate compare tribute games
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::time::Instant;
+
+use rayon::prelude::*;
+use serde::Deserialize;
+
+use guandan_rs::canon::Hasher;
+use guandan_rs::cases::output_of;
+use guandan_rs::games::{game_case, run_match, GameStats};
+use guandan_rs::rules::RuleConfig;
+
+#[derive(Deserialize)]
+struct Expected {
+    cases: usize,
+    chunk: usize,
+    hashes: Vec<String>,
+    /// 只有 games 有
+    #[serde(default)]
+    base: u32,
+}
+
+fn load_rules(dir: &Path) -> Vec<RuleConfig> {
+    let text = fs::read_to_string(dir.join("rules.json")).expect("读不到 rules.json");
+    serde_json::from_str(&text).expect("rules.json 格式不对")
+}
+
+fn load_expected(dir: &Path, suite: &str) -> Expected {
+    let text = fs::read_to_string(dir.join(format!("{}.expected.json", suite))).expect("读不到期望结果");
+    serde_json::from_str(&text).expect("期望结果格式不对")
+}
+
+/// 第 chunk 块的所有输出行，逐行交给 sink
+fn chunk_lines(suite: &str, chunk: usize, exp: &Expected, inputs: &[&str], rules: &[RuleConfig], sink: &mut dyn FnMut(String)) {
+    let start = chunk * exp.chunk;
+    let end = (start + exp.chunk).min(exp.cases);
+    if suite == "games" {
+        for i in start..end {
+            let (seed, ri, mode) = game_case(exp.base, i as u32, rules.len());
+            let mut stats = GameStats::default();
+            let mut emit = |line: String| sink(line);
+            if let Err(e) = run_match(seed, &rules[ri], mode, Some(&mut emit), &mut stats) {
+                sink(e);
+            }
+        }
+    } else {
+        for input in &inputs[start..end] {
+            sink(output_of(suite, input, rules));
+        }
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 4 {
+        eprintln!("用法：parity check|dump <数据目录> <用例> [块号 文件]");
+        std::process::exit(2);
+    }
+    let dir = Path::new(&args[2]);
+    let suite = args[3].as_str();
+    let rules = load_rules(dir);
+    let exp = load_expected(dir, suite);
+    let input_text = if suite == "games" {
+        String::new()
+    } else {
+        fs::read_to_string(dir.join(format!("{}.txt", suite))).expect("读不到输入")
+    };
+    let inputs: Vec<&str> = input_text.lines().collect();
+    if suite != "games" && inputs.len() != exp.cases {
+        eprintln!("输入 {} 行，期望结果说有 {} 条", inputs.len(), exp.cases);
+        std::process::exit(2);
+    }
+
+    match args[1].as_str() {
+        "check" => {
+            let started = Instant::now();
+            let chunks = exp.hashes.len();
+            let hashes: Vec<String> = (0..chunks)
+                .into_par_iter()
+                .map(|c| {
+                    let mut h = Hasher::default();
+                    chunk_lines(suite, c, &exp, &inputs, &rules, &mut |line| h.line(&line));
+                    h.digest()
+                })
+                .collect();
+            let mismatches: Vec<usize> = (0..chunks).filter(|&c| hashes[c] != exp.hashes[c]).collect();
+            println!(
+                "{}",
+                serde_json::json!({
+                    "suite": suite,
+                    "cases": exp.cases,
+                    "chunks": chunks,
+                    "mismatches": mismatches,
+                    "seconds": started.elapsed().as_secs_f64(),
+                })
+            );
+        }
+        "dump" => {
+            let chunk: usize = args[4].parse().expect("块号");
+            let mut file = std::io::BufWriter::new(fs::File::create(&args[5]).expect("建不了文件"));
+            chunk_lines(suite, chunk, &exp, &inputs, &rules, &mut |line| {
+                writeln!(file, "{}", line).unwrap();
+            });
+        }
+        other => {
+            eprintln!("不认识的命令：{}", other);
+            std::process::exit(2);
+        }
+    }
+}

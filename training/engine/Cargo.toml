@@ -1,0 +1,24 @@
+[package]
+name = "guandan_rs"
+version = "0.1.0"
+edition = "2021"
+description = "掼蛋规则引擎（Rust 版），和 src/ 里的 TypeScript 引擎逐步一致，用于训练 AI"
+publish = false
+
+[lib]
+name = "guandan_rs"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# maturin 构建 Python 模块时打开
+python = ["dep:pyo3"]
+
+[dependencies]
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+pyo3 = { version = "0.23", features = ["extension-module"], optional = true }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

@@ -16,6 +16,7 @@
     "e2e": "node e2e/run.mjs",
     "build:server": "esbuild server/cli.ts --bundle --platform=node --target=node18 --format=cjs --outfile=dist-server/server.cjs --external:bufferutil --external:utf-8-validate",
     "serve": "node dist-server/server.cjs",
+    "parity": "esbuild training/parity/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=training/.build/parity.mjs --log-level=warning && node training/.build/parity.mjs",
     "evolve": "esbuild training/evolve/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=training/.build/evolve.mjs --log-level=warning && node training/.build/evolve.mjs"
   },
   "devDependencies": {

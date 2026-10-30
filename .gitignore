@@ -13,3 +13,6 @@ rooms/
 training/runs/
 training/.build/
 training/*.out
+training/parity/.data/
+training/engine/target/
+training/.venv/

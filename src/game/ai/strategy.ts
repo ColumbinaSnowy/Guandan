@@ -308,8 +308,36 @@ class Thinker {
   }
 }
 
-/** params 只对普通、困难有效；不传就用默认值 */
-export function decideMove(view: BotView, difficulty: Difficulty, params: BotParams = DEFAULT_BOT_PARAMS): BotDecision {
+/**
+ * 困难机器人线上用的参数：2026-10-30 参数进化（training/evolve，运行 hard-r2）的结果。
+ * 复式对局验证：对原来的普通机器人每局多升 0.37 级（原来的困难是 -0.11），和原来的机器人搭档也同样能赢。
+ * 进化出来的是小数；阈值都是和整数（张数、手数、牌值）比，这里写成效果完全相同的整数，两个权重保留两位小数。
+ */
+export const HARD_BOT_PARAMS: BotParams = {
+  breakAt: 6,
+  bigCardsAt: 5,
+  looseAt: 7,
+  extraHands: 0,
+  smallTableMax: 2,
+  bombAt: 13,
+  bombFinishHands: 1,
+  safeFourBombHands: 1,
+  overBombCheckHands: 0,
+  overtakePartnerHands: 0,
+  blockNextAt: 1,
+  sureLeadHands: 0,
+  helpPartnerAt: 1,
+  leadLoosePenalty: -4.98,
+  leadBlockedBonus: -0.14,
+};
+
+/** 各难度不传参数时用的参数：普通是原来写死的数，困难是进化出来的 */
+export function paramsOf(difficulty: Difficulty): BotParams {
+  return difficulty === 'hard' ? HARD_BOT_PARAMS : DEFAULT_BOT_PARAMS;
+}
+
+/** params 只对普通、困难有效；不传就按难度取（paramsOf） */
+export function decideMove(view: BotView, difficulty: Difficulty, params: BotParams = paramsOf(difficulty)): BotDecision {
   if (difficulty === 'easy') return easyDecision(view);
   return new Thinker(view, difficulty === 'hard', params).decide();
 }

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_BOT_PARAMS,
   DEFAULT_RULES,
+  HARD_BOT_PARAMS,
+  paramsOf,
   botViewOf,
   createDeck,
   identify,
@@ -13,6 +15,7 @@ import {
   parseCards,
   planHand,
   simulate,
+  type BotParams,
   type BotView,
   type Difficulty,
   type HistoryEntry,
@@ -46,9 +49,9 @@ function view({ hand, table, counts, history = [] }: ViewOptions): BotView {
   };
 }
 
-/** 决策结果：过牌为 'pass'，出牌为排好序的牌面 */
-function decide(v: BotView, difficulty: Difficulty = 'normal') {
-  const d = decideMove(v, difficulty);
+/** 决策结果：过牌为 'pass'，出牌为排好序的牌面；params 不传就按难度取线上的参数 */
+function decide(v: BotView, difficulty: Difficulty = 'normal', params?: BotParams) {
+  const d = decideMove(v, difficulty, params);
   const what =
     d.move.t === 'pass'
       ? 'pass'
@@ -213,10 +216,11 @@ describe('什么时候用炸弹', () => {
     expect(decide(view({ hand: '♠9 ♣9 ♦9 ♥9 ♠K ♣K', table: { seat: 1, cards: '♠A' } })).what).toBe(sorted('♠9 ♣9 ♦9 ♥9'));
   });
 
+  // 按原来的参数测这条逻辑（进化后的困难机器人炸完剩 1 手以内才不急也炸，走不到这里）
   it('困难：推算对手可能有更大的炸弹会反压时先不炸', () => {
     const v = view({ hand: '♠3 ♣3 ♦3 ♥3 ♠K ♣K ♠7', table: { seat: 1, cards: '♠A' } });
     expect(decide(v, 'normal').what).toBe(sorted('♠3 ♣3 ♦3 ♥3'));
-    const hard = decide(v, 'hard');
+    const hard = decide(v, 'hard', DEFAULT_BOT_PARAMS);
     expect(hard.what).toBe('pass');
     expect(hard.reason).toContain('反压');
   });
@@ -281,7 +285,17 @@ describe('配合与记牌', () => {
     ];
     const v = view({ hand: '小王 ♠3', history: jokersGone });
     expect(decide(v, 'normal').what).toBe('♠3');
-    expect(decide(v, 'hard').what).toBe('小王');
+    // 按原来的参数测这条逻辑（进化后的困难机器人不再用「剩几手时先出压不住的牌」）
+    expect(decide(v, 'hard', DEFAULT_BOT_PARAMS).what).toBe('小王');
+  });
+
+  it('困难机器人默认用进化出来的参数，普通用原来的', () => {
+    expect(paramsOf('hard')).toBe(HARD_BOT_PARAMS);
+    expect(paramsOf('normal')).toBe(DEFAULT_BOT_PARAMS);
+    // 进化出来的打法之一：先出时先走三带二这类长牌型，不先甩小单张
+    const v = view({ hand: '♠9 ♣9 ♦9 ♠3 ♣3 ♥6 ♦J ♣K' });
+    expect(decide(v, 'hard').what).toBe(sorted('♠9 ♣9 ♦9 ♠3 ♣3'));
+    expect(decide(v, 'hard', DEFAULT_BOT_PARAMS).what).toBe('♥6');
   });
 });
 

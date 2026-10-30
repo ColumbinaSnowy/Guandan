@@ -20,13 +20,24 @@ import { DEFAULT_RULES } from '../../src/rules';
 import { Hasher } from './canon';
 import { FULL_SIZES, RULES, UNIT_CHUNK, chunkRng, makeCase, type UnitSuite } from './cases';
 import { gameCase, runMatch, type GameMode, type GameStats } from './games';
+import { BOT_PARAMS, botCase, dupLine, runBotMatch } from './bots';
 import { DEFAULT_LIMITS, ThermalGuard, fmt, readCpu } from '../evolve/thermal';
 
-type Suite = UnitSuite | 'games';
-const ALL_SUITES: Suite[] = ['identify', 'enumerate', 'compare', 'tribute', 'games'];
+type Suite = UnitSuite | 'games' | 'bots' | 'dup';
+const ALL_SUITES: Suite[] = ['identify', 'enumerate', 'compare', 'tribute', 'games', 'bots', 'dup'];
 const GAMES_FULL = 100_000;
 const GAMES_CHUNK = 50;
 const GAMES_BASE = 0x6a09e667;
+/** 普通、困难机器人整场比赛 */
+const BOTS_FULL = 10_000;
+const BOTS_CHUNK = 20;
+const BOTS_BASE = 0xbb67ae85;
+/** 复式对局 */
+const DUP_FULL = 20_000;
+const DUP_CHUNK = 100;
+const DUP_BASE = 0x3c6ef372;
+const isMatchSuite = (s: Suite) => s === 'games' || s === 'bots' || s === 'dup';
+const BASES: Partial<Record<Suite, number>> = { games: GAMES_BASE, bots: BOTS_BASE, dup: DUP_BASE };
 
 // ---------------- 工作线程 ----------------
 
@@ -57,9 +68,13 @@ function runTask(task: Task): TaskResult {
   const lines: string[] = [];
   const hasher = new Hasher();
   const emit = task.kind === 'dump' ? (l: string) => lines.push(l) : (l: string) => hasher.line(l);
-  if (task.suite === 'games') {
+  if (task.suite === 'games' || task.suite === 'bots' || task.suite === 'dup') {
     const stats: GameStats = { rounds: 0, steps: 0 };
-    for (let i = task.start; i < task.start + task.count; i++) runMatch(gameCase(GAMES_BASE, i), emit, stats);
+    for (let i = task.start; i < task.start + task.count; i++) {
+      if (task.suite === 'games') runMatch(gameCase(GAMES_BASE, i), emit, stats);
+      else if (task.suite === 'bots') runBotMatch(botCase(BOTS_BASE, i), emit, stats);
+      else emit(dupLine(DUP_BASE, i));
+    }
     return { id: task.id, hash: hasher.digest(), lines, stats };
   }
   const rng = chunkRng(task.suite, task.chunk);
@@ -153,7 +168,7 @@ async function generate(pool: Pool, plan: SuitePlan): Promise<{ seconds: number;
   const chunks = Math.ceil(cases / chunk);
   const hashes: string[] = new Array(chunks);
   const pending: (string | undefined)[] = new Array(chunks);
-  const fd = suite === 'games' ? -1 : openSync(join(DATA, `${suite}.txt`), 'w');
+  const fd = isMatchSuite(suite) ? -1 : openSync(join(DATA, `${suite}.txt`), 'w');
   let flushed = 0;
   let done = 0;
   let rounds = 0;
@@ -184,7 +199,7 @@ async function generate(pool: Pool, plan: SuitePlan): Promise<{ seconds: number;
     ),
   );
   if (fd >= 0) closeSync(fd);
-  const extra = suite === 'games' ? { base: GAMES_BASE } : {};
+  const extra = isMatchSuite(suite) ? { base: BASES[suite] } : {};
   writeFileSync(join(DATA, `${suite}.expected.json`), JSON.stringify({ cases, chunk, hashes, ...extra }));
   return { seconds: (Date.now() - started) / 1000, rounds, steps };
 }
@@ -221,7 +236,7 @@ async function explain(pool: Pool, plan: SuitePlan, chunk: number): Promise<stri
   for (let i = 0; i < Math.max(ts.length, rust.length); i++) {
     if (ts[i] !== rust[i]) {
       const cut = (s: string | undefined) => (s === undefined ? '（没有这一行）' : s.length > 1500 ? `${s.slice(0, 1500)}…` : s);
-      const context = plan.suite === 'games' ? ts.slice(Math.max(0, i - 3), i).map((l) => `      ${cut(l)}`).join('\n') : '';
+      const context = isMatchSuite(plan.suite) ? ts.slice(Math.max(0, i - 3), i).map((l) => `      ${cut(l)}`).join('\n') : '';
       return [
         `  第 ${chunk} 块第 ${i + 1} 行第一次不同（完整内容：${plan.suite}.ts-dump.txt / ${plan.suite}.rust-dump.txt）`,
         context ? `    之前几行：\n${context}` : '',
@@ -242,6 +257,7 @@ async function parity(): Promise<void> {
   const scale = quick ? 0.01 : 1;
   mkdirSync(DATA, { recursive: true });
   writeFileSync(join(DATA, 'rules.json'), JSON.stringify(RULES));
+  writeFileSync(join(DATA, 'params.json'), JSON.stringify(BOT_PARAMS));
 
   log('编译 Rust（cargo build --release）…');
   execFileSync('cargo', ['build', '--release', '--quiet', '--bin', 'parity'], { cwd: ENGINE, stdio: 'inherit' });
@@ -262,15 +278,20 @@ async function parity(): Promise<void> {
       const plan: SuitePlan =
         suite === 'games'
           ? { suite, cases: Math.round(GAMES_FULL * scale), chunk: GAMES_CHUNK }
-          : { suite, cases: Math.round(FULL_SIZES[suite] * scale), chunk: UNIT_CHUNK };
-      log(`${suite}：${fmtNum(plan.cases)} ${suite === 'games' ? '场' : '条'}，TypeScript 生成中（${threads} 线程）…`);
+          : suite === 'bots'
+            ? { suite, cases: Math.round(BOTS_FULL * scale), chunk: BOTS_CHUNK }
+            : suite === 'dup'
+              ? { suite, cases: Math.round(DUP_FULL * scale), chunk: DUP_CHUNK }
+              : { suite, cases: Math.round(FULL_SIZES[suite] * scale), chunk: UNIT_CHUNK };
+      const unit = suite === 'dup' ? '副' : isMatchSuite(suite) ? '场' : '条';
+      log(`${suite}：${fmtNum(plan.cases)} ${unit}，TypeScript 生成中（${threads} 线程）…`);
       const gen = await generate(pool, plan);
       log(`  TypeScript ${gen.seconds.toFixed(1)} 秒；Rust 对照中…`);
       const check = rustCheck(suite);
-      const extra = suite === 'games' ? `，${fmtNum(gen.rounds)} 局，${fmtNum(gen.steps)} 步` : '';
+      const extra = suite === 'games' || suite === 'bots' ? `，${fmtNum(gen.rounds)} 局，${fmtNum(gen.steps)} 步` : '';
       const line =
         check.mismatches.length === 0
-          ? `✔ ${suite.padEnd(9)} ${fmtNum(plan.cases).padStart(9)} ${suite === 'games' ? '场' : '条'}${extra}，${check.chunks} 块全部一致（TypeScript ${gen.seconds.toFixed(1)} 秒，Rust ${check.seconds.toFixed(1)} 秒）`
+          ? `✔ ${suite.padEnd(9)} ${fmtNum(plan.cases).padStart(9)} ${unit}${extra}，${check.chunks} 块全部一致（TypeScript ${gen.seconds.toFixed(1)} 秒，Rust ${check.seconds.toFixed(1)} 秒）`
           : `✘ ${suite.padEnd(9)} ${check.mismatches.length}/${check.chunks} 块不一致：${check.mismatches.slice(0, 10).join(', ')}${check.mismatches.length > 10 ? ' …' : ''}`;
       log(line);
       report.push(line);

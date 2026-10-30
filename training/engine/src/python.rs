@@ -242,6 +242,58 @@ impl PyEnv {
     }
 }
 
+fn policy_from(item: &Bound<'_, PyAny>) -> PyResult<crate::botgames::Policy> {
+    use crate::ai::strategy::{params_of, BotParams, Difficulty};
+    let (name, params): (String, Option<Vec<f64>>) = item.extract()?;
+    let difficulty = Difficulty::from_name(&name).ok_or_else(|| PyValueError::new_err("难度只能是 easy、normal、hard"))?;
+    let params = match params {
+        None => params_of(difficulty),
+        Some(v) => {
+            let a: [f64; 15] = v.try_into().map_err(|_| PyValueError::new_err("参数必须是 15 个数（顺序见 PARAM_NAMES）"))?;
+            BotParams::from_array(&a)
+        }
+    };
+    Ok(crate::botgames::Policy { difficulty, params })
+}
+
+/// 一批复式对局（同一副牌两队交换座位各打一次）。
+/// jobs：[(us, them, seeds)]，us、them 各是两个 (难度, 参数或 None)；us[0] 坐 0 号座位，统计压队友时只算它。
+/// 返回每项的合计：score（我方升级数合计）、sq、pairs、rounds、wins（头游）、doubles、doubled、errors、overtakes、partner_chances、needless
+#[pyfunction]
+#[pyo3(signature = (jobs, threads = 24))]
+fn duplicate<'py>(py: Python<'py>, jobs: &Bound<'py, PyList>, threads: usize) -> PyResult<Bound<'py, PyList>> {
+    let mut parsed: Vec<(crate::botgames::Lineup, Vec<u32>)> = Vec::with_capacity(jobs.len());
+    for job in jobs.iter() {
+        let (us, them, seeds): (Bound<'py, PyList>, Bound<'py, PyList>, Vec<u32>) = job.extract()?;
+        if us.len() != 2 || them.len() != 2 {
+            return Err(PyValueError::new_err("us、them 各要两个座位"));
+        }
+        let lineup = crate::botgames::Lineup {
+            us: [policy_from(&us.get_item(0)?)?, policy_from(&us.get_item(1)?)?],
+            them: [policy_from(&them.get_item(0)?)?, policy_from(&them.get_item(1)?)?],
+        };
+        parsed.push((lineup, seeds));
+    }
+    let results = py.allow_threads(|| crate::botgames::duplicate_many(&parsed, threads)).map_err(PyRuntimeError::new_err)?;
+    let out = PyList::empty(py);
+    for r in results {
+        let d = PyDict::new(py);
+        d.set_item("score", r.score)?;
+        d.set_item("sq", r.sq)?;
+        d.set_item("pairs", r.pairs)?;
+        d.set_item("rounds", r.rounds)?;
+        d.set_item("wins", r.wins)?;
+        d.set_item("doubles", r.doubles)?;
+        d.set_item("doubled", r.doubled)?;
+        d.set_item("errors", r.errors)?;
+        d.set_item("overtakes", r.overtakes)?;
+        d.set_item("partner_chances", r.partner_chances)?;
+        d.set_item("needless", r.needless)?;
+        out.append(d)?;
+    }
+    Ok(out)
+}
+
 /// 牌 id → (花色, 点数)：花色是 "S" "H" "C" "D" "J"（王），点数 2-14，小王 16，大王 17
 #[pyfunction]
 fn card_info(id: u8) -> PyResult<(String, u8)> {
@@ -286,5 +338,10 @@ fn guandan_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEnv>()?;
     m.add_function(wrap_pyfunction!(card_info, m)?)?;
     m.add_function(wrap_pyfunction!(simulate, m)?)?;
+    m.add_function(wrap_pyfunction!(duplicate, m)?)?;
+    use crate::ai::strategy::{DEFAULT_BOT_PARAMS, HARD_BOT_PARAMS, PARAM_NAMES};
+    m.add("PARAM_NAMES", PARAM_NAMES.to_vec())?;
+    m.add("DEFAULT_PARAMS", DEFAULT_BOT_PARAMS.to_array().to_vec())?;
+    m.add("HARD_PARAMS", HARD_BOT_PARAMS.to_array().to_vec())?;
     Ok(())
 }

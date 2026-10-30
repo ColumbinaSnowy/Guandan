@@ -131,6 +131,10 @@ training/
 
 ## 阶段 1：进化规则机器人 + 神经网络模仿
 
+> **第一部分（CMA-ES，2026-10-30 完成）：** 普通、困难机器人已移植到 Rust（`training/engine/src/ai/`），和 TypeScript 逐步一致（1 万场比赛、2 万副复式）。
+> 用 Python 的 `cma` 库从 hard-r2 出发进化 60 代（`training/cma/`）。复核 1 万副复式：新参数没有全面胜过旧版（最好的一组正面对打每局只多 0.03 级，
+> 而且打普通略差、压队友变多），线上保持不变。详见 `training/cma/README.md`。
+
 > 第 1、2 步已经改为用 TypeScript 先做，见 `training/evolve/`。参数在 `src/game/ai/strategy.ts` 的 `BotParams`。
 
 1. **把机器人移植到 Rust。**

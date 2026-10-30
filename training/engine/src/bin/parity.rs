@@ -12,7 +12,10 @@ use std::time::Instant;
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use guandan_rs::ai::strategy::{BotParams, Difficulty};
+use guandan_rs::botgames::{play_duplicate, run_bot_match, Lineup, Policy};
 use guandan_rs::canon::Hasher;
+use guandan_rs::cards::Rng;
 use guandan_rs::cases::output_of;
 use guandan_rs::games::{game_case, run_match, GameStats};
 use guandan_rs::rules::RuleConfig;
@@ -32,16 +35,79 @@ fn load_rules(dir: &Path) -> Vec<RuleConfig> {
     serde_json::from_str(&text).expect("rules.json 格式不对")
 }
 
+fn load_params(dir: &Path) -> Vec<BotParams> {
+    let text = fs::read_to_string(dir.join("params.json")).expect("读不到 params.json");
+    serde_json::from_str(&text).expect("params.json 格式不对")
+}
+
+/// bots.ts 的 botCase：种子和四个座位的机器人（难度、参数编号）
+fn bot_case(base: u32, i: u32, params: &[BotParams]) -> (u32, [Policy; 4], [usize; 4]) {
+    let seed = (i + 1).wrapping_mul(2654435761) ^ base;
+    let mut rng = Rng::new(seed ^ 0x5bd1e995);
+    let mut pol = [Policy { difficulty: Difficulty::Normal, params: params[0] }; 4];
+    let mut idx = [0usize; 4];
+    for s in 0..4 {
+        let difficulty = if rng.next() < 0.5 { Difficulty::Normal } else { Difficulty::Hard };
+        let index = rng.below(params.len());
+        pol[s] = Policy { difficulty, params: params[index] };
+        idx[s] = index;
+    }
+    (seed, pol, idx)
+}
+
 fn load_expected(dir: &Path, suite: &str) -> Expected {
     let text = fs::read_to_string(dir.join(format!("{}.expected.json", suite))).expect("读不到期望结果");
     serde_json::from_str(&text).expect("期望结果格式不对")
 }
 
 /// 第 chunk 块的所有输出行，逐行交给 sink
-fn chunk_lines(suite: &str, chunk: usize, exp: &Expected, inputs: &[&str], rules: &[RuleConfig], sink: &mut dyn FnMut(String)) {
+fn chunk_lines(
+    suite: &str,
+    chunk: usize,
+    exp: &Expected,
+    inputs: &[&str],
+    rules: &[RuleConfig],
+    params: &[BotParams],
+    sink: &mut dyn FnMut(String),
+) {
     let start = chunk * exp.chunk;
     let end = (start + exp.chunk).min(exp.cases);
-    if suite == "games" {
+    if suite == "bots" {
+        for i in start..end {
+            let (seed, pol, idx) = bot_case(exp.base, i as u32, params);
+            let mut stats = GameStats::default();
+            let mut emit = |line: String| sink(line);
+            if let Err(e) = run_bot_match(seed, &pol, &idx, Some(&mut emit), &mut stats) {
+                sink(e);
+            }
+        }
+    } else if suite == "dup" {
+        for i in start..end {
+            let (seed, pol, idx) = bot_case(exp.base, i as u32, params);
+            let names = ["easy", "normal", "hard"];
+            let text: Vec<String> = (0..4)
+                .map(|s| format!("{}:{}", names[pol[s].difficulty as usize], idx[s]))
+                .collect();
+            let lineup = Lineup { us: [pol[0], pol[1]], them: [pol[2], pol[3]] };
+            sink(match play_duplicate(seed, &lineup) {
+                Ok(r) => format!(
+                    "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                    seed,
+                    text.join(","),
+                    r.score,
+                    r.rounds,
+                    r.wins,
+                    r.doubles,
+                    r.doubled,
+                    r.errors,
+                    r.overtakes,
+                    r.partner_chances,
+                    r.needless
+                ),
+                Err(e) => format!("{}|{}|{}", seed, text.join(","), e),
+            });
+        }
+    } else if suite == "games" {
         for i in start..end {
             let (seed, ri, mode) = game_case(exp.base, i as u32, rules.len());
             let mut stats = GameStats::default();
@@ -66,14 +132,16 @@ fn main() {
     let dir = Path::new(&args[2]);
     let suite = args[3].as_str();
     let rules = load_rules(dir);
+    let params = if suite == "bots" || suite == "dup" { load_params(dir) } else { Vec::new() };
+    let is_match = suite == "games" || suite == "bots" || suite == "dup";
     let exp = load_expected(dir, suite);
-    let input_text = if suite == "games" {
+    let input_text = if is_match {
         String::new()
     } else {
         fs::read_to_string(dir.join(format!("{}.txt", suite))).expect("读不到输入")
     };
     let inputs: Vec<&str> = input_text.lines().collect();
-    if suite != "games" && inputs.len() != exp.cases {
+    if !is_match && inputs.len() != exp.cases {
         eprintln!("输入 {} 行，期望结果说有 {} 条", inputs.len(), exp.cases);
         std::process::exit(2);
     }
@@ -86,7 +154,7 @@ fn main() {
                 .into_par_iter()
                 .map(|c| {
                     let mut h = Hasher::default();
-                    chunk_lines(suite, c, &exp, &inputs, &rules, &mut |line| h.line(&line));
+                    chunk_lines(suite, c, &exp, &inputs, &rules, &params, &mut |line| h.line(&line));
                     h.digest()
                 })
                 .collect();
@@ -105,7 +173,7 @@ fn main() {
         "dump" => {
             let chunk: usize = args[4].parse().expect("块号");
             let mut file = std::io::BufWriter::new(fs::File::create(&args[5]).expect("建不了文件"));
-            chunk_lines(suite, chunk, &exp, &inputs, &rules, &mut |line| {
+            chunk_lines(suite, chunk, &exp, &inputs, &rules, &params, &mut |line| {
                 writeln!(file, "{}", line).unwrap();
             });
         }

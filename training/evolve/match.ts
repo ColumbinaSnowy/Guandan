@@ -8,6 +8,7 @@ import { planTribute, type TributePlan } from '../../src/tribute';
 import { createRound, passTurn, payTribute, playCards, returnTribute, type RoundState } from '../../src/game/flow';
 import { botViewOf } from '../../src/game/ai/view';
 import { decideMove, decideReturn, decideTribute, type BotParams, type Difficulty } from '../../src/game/ai/strategy';
+import { BLOCK_NEXT_AT, nextActiveSeat } from '../../src/game/bot';
 
 export interface Policy {
   readonly difficulty: Difficulty;
@@ -41,6 +42,16 @@ export interface RoundStats {
   /** 每个座位：桌上是队友的牌、自己能压时，压了几次 / 一共几次 */
   readonly overtakes: readonly number[];
   readonly partnerChances: readonly number[];
+  /** 其中「不必要」的：这手出不完，下家也不是快出完（剩 BLOCK_NEXT_AT 张以内）的对手 */
+  readonly needless: readonly number[];
+}
+
+/** 压队友是不是不必要的：这手出不完，下家也不是快出完的对手（用户确认过：为了不让下家出牌才压） */
+export function isNeedlessOvertake(round: RoundState, seat: Seat, cardCount: number): boolean {
+  const counts = round.hands.map((h) => h.length);
+  if (cardCount === counts[seat]) return false;
+  const next = nextActiveSeat(counts, seat);
+  return !(teamOf(next) !== teamOf(seat) && counts[next] <= BLOCK_NEXT_AT);
 }
 
 export function playRound(setup: Setup, policyOf: (seat: Seat) => Policy): RoundStats {
@@ -49,6 +60,7 @@ export function playRound(setup: Setup, policyOf: (seat: Seat) => Policy): Round
   let errors = 0;
   const overtakes = [0, 0, 0, 0];
   const partnerChances = [0, 0, 0, 0];
+  const needless = [0, 0, 0, 0];
   for (let step = 0; step < 10_000 && round.phase !== 'over'; step++) {
     const ctx = { level: round.level, rules };
     if (round.phase === 'tributing') {
@@ -64,7 +76,10 @@ export function playRound(setup: Setup, policyOf: (seat: Seat) => Policy): Round
       let move = decideMove(view, policy.difficulty, policy.params).move;
       if (round.table && round.table.seat === partnerOf(seat)) {
         partnerChances[seat]++;
-        if (move.t === 'play') overtakes[seat]++;
+        if (move.t === 'play') {
+          overtakes[seat]++;
+          if (isNeedlessOvertake(round, seat, move.cardIds.length)) needless[seat]++;
+        }
       }
       try {
         round = move.t === 'pass' ? passTurn(round, seat) : playCards(round, seat, move.cardIds, rules, move.choice);
@@ -76,7 +91,7 @@ export function playRound(setup: Setup, policyOf: (seat: Seat) => Policy): Round
     }
   }
   if (round.phase !== 'over') throw new Error('一局打了一万步还没结束');
-  return { finishOrder: round.finishOrder, errors, overtakes, partnerChances };
+  return { finishOrder: round.finishOrder, errors, overtakes, partnerChances, needless };
 }
 
 /** 这一局 team 升了几级（输了为负） */
@@ -114,6 +129,8 @@ export interface DuplicateResult {
   /** 我方座位压队友的次数 / 机会（只统计 us[0] 那个座位，也就是候选本人） */
   overtakes: number;
   partnerChances: number;
+  /** 其中不必要的压队友次数 */
+  needless: number;
 }
 
 export const emptyResult = (): DuplicateResult => ({
@@ -127,6 +144,7 @@ export const emptyResult = (): DuplicateResult => ({
   errors: 0,
   overtakes: 0,
   partnerChances: 0,
+  needless: 0,
 });
 
 export function addResult(a: DuplicateResult, b: DuplicateResult): DuplicateResult {
@@ -156,6 +174,7 @@ export function playDuplicate(seed: number, lineup: Lineup): DuplicateResult {
     const candidateSeat = ourTeam as Seat;
     res.overtakes += r.overtakes[candidateSeat];
     res.partnerChances += r.partnerChances[candidateSeat];
+    res.needless += r.needless[candidateSeat];
   }
   res.pairs = 1;
   res.sq = res.score * res.score;

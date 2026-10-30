@@ -212,9 +212,14 @@ function materialize(specs: readonly Spec[], naturals: readonly Card[], wildCard
 const CACHE_LIMIT = 4000;
 const planCache = new Map<string, HandPlan>();
 
-/** 规划手牌（结果会缓存，同一手牌重复调用很快） */
+/**
+ * 规划手牌（结果会缓存，同一手牌重复调用很快）。
+ * 缓存的键按手牌原来的顺序：结果里每手牌用哪几张、牌的顺序跟着手牌顺序走，
+ * 排序后当键会让同一组牌换个顺序时拿到上次的结果，机器人的出牌就会受之前算过什么影响。
+ */
 export function planHand(hand: readonly Card[], level: number, rules: RuleConfig = DEFAULT_RULES): HandPlan {
-  const key = `${level}:${rules.wildcards ? 1 : 0}${rules.aceLowInSequences ? 1 : 0}:${hand.map((c) => c.id).sort((a, b) => a - b).join(',')}`;
+  const flags = `${rules.wildcards ? 1 : 0}${rules.aceLowInSequences ? 1 : 0}${rules.fullHouseJokerPair ? 1 : 0}${rules.straightFlushAboveBombSize}`;
+  const key = `${level}:${flags}:${hand.map((c) => c.id).join(',')}`;
   const hit = planCache.get(key);
   if (hit) return hit;
 

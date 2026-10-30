@@ -1,0 +1,17 @@
+{
+  "breakAt": 6.221699766132301,
+  "bigCardsAt": 15,
+  "looseAt": 8.623325741622985,
+  "extraHands": 0.6756570166616265,
+  "smallTableMax": 2,
+  "bombAt": 9.803224272988109,
+  "bombFinishHands": 4.49383378161156,
+  "safeFourBombHands": 1.3916843881856331,
+  "overBombCheckHands": 0.5520518782415184,
+  "overtakePartnerHands": 0.7034261083418668,
+  "blockNextAt": 2.099328634940595,
+  "sureLeadHands": 0.8610673988215419,
+  "helpPartnerAt": 3.72665835512625,
+  "leadLoosePenalty": -4.743901295480159,
+  "leadBlockedBonus": -2.873304788522107
+}

@@ -6,7 +6,7 @@
  *
  * 同一个文件既是主进程也是工作线程（worker_threads）。
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -176,6 +176,23 @@ async function common(opts: Map<string, string>, logFile: string | null): Promis
   return { threads, guard, log };
 }
 
+/** 同一个运行只能有一个进程在跑（两个进程会抢着写同一个检查点，速度也减半） */
+function lockRun(file: string): void {
+  if (existsSync(file)) {
+    const pid = Number(readFileSync(file, 'utf8'));
+    let alive = false;
+    try {
+      process.kill(pid, 0);
+      alive = true;
+    } catch {
+      // 进程已经不在了：上次异常退出留下的锁，可以接管
+    }
+    if (alive && pid !== process.pid) throw new Error(`这个运行已经有进程（PID ${pid}）在跑，不要重复启动`);
+  }
+  writeFileSync(file, String(process.pid));
+  process.on('exit', () => rmSync(file, { force: true }));
+}
+
 function atomicWrite(file: string, text: string): void {
   writeFileSync(file + '.tmp', text);
   renameSync(file + '.tmp', file);
@@ -208,6 +225,7 @@ async function run(opts: Map<string, string>): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const statePath = join(dir, 'state.json');
   const metricsPath = join(dir, 'metrics.jsonl');
+  lockRun(join(dir, 'run.lock'));
   const { threads, guard, log } = await common(opts, join(dir, 'log.txt'));
 
   let state: RunState;

@@ -68,7 +68,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | 命令 | 作用 |
 | --- | --- |
 | `npm run dev` | 本地开发：网页和游戏服务器都在 http://localhost:5173（WebSocket 是 /ws/） |
-| `npm test` | 运行全部单元测试（目前 262 个，全部通过） |
+| `npm test` | 运行全部单元测试（目前 264 个，全部通过） |
 | `npm run typecheck` | 分别检查引擎（tsconfig.json）、界面（tsconfig.web.json）、服务器（tsconfig.server.json） |
 | `npm run simulate` | 机器人对打多局，看胜率和各难度表现 |
 | `npm run build` | 网页构建到 dist/ |
@@ -148,6 +148,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 - 头像（`Avatar.tsx`，内联 SVG）：写实风 r1-r5（老先生、姑娘、小伙子、阿姨、大叔），卡通风 c1-c5（熊猫、橘猫、双马尾、棒球帽、蛋仔）。
   - 首页选，存在 localStorage（第一次随机给一个）；房间页右上角「换头像」随时换，进房和重连时带上。
   - 编号定义在 `src/game/avatars.ts`，服务器只认这 10 个；不认识的头像在进房消息里忽略、换头像消息直接丢弃。机器人没有头像，显示「机」。
+- 困难机器人换成参数进化出来的参数（2026-10-30）。
 - 皮肤（`web/skin.ts`、`SkinToggle.tsx`）：茶馆（默认）、月色、新春金色三套，每套有配套的牌桌和纸牌（`--card-*` 变量）。首页、房间页、牌桌顶部栏都有切换按钮，依次轮换，只存在本机 localStorage。
 
 ## 用户确认过的规则
@@ -205,7 +206,10 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 - 三个难度：简单、普通、困难。
 - 一般不压队友的牌。例外：为了不让下家出牌时，会压。
-- 普通、困难的阈值和权重在 `BotParams`（`src/game/ai/strategy.ts`），默认值等于原来写死的数。参数进化调的就是这些；进化出来的参数要和用户确认后才接到线上。
+- 普通、困难的阈值和权重在 `BotParams`（`src/game/ai/strategy.ts`）。参数进化调的就是这些；进化出来的参数要和用户确认后才接到线上。
+  - 普通：`DEFAULT_BOT_PARAMS`，原来写死的数。
+  - 困难：`HARD_BOT_PARAMS`，2026-10-30 参数进化的结果（`training/evolve/results/hard-r2.json`，用户同意后上线）。复式验证：对普通每局多升约 0.37 级；之前困难反而比普通弱。
+  - `paramsOf(难度)` 取默认参数；单元测试里专门测某条逻辑时，显式传 `DEFAULT_BOT_PARAMS`。
 - **炸5不炸4：** 对手剩 4 张时一般不急着炸。原因是 4 张牌只有炸弹能一次出完。
   - 用户说这只是套路，不是死规则：困难机器人记牌推算出那 4 张不可能是炸弹时，可以破例去炸（参数 `safeFourBombHands`，默认 0 即照套路，由参数进化决定）；自己炸完能很快走完时本来就会炸。
   - 掼蛋打法上的经验都按这个思路处理：写成可调参数或带例外，不写死。

@@ -80,3 +80,28 @@ fn matches_finish_and_are_deterministic() {
         }
     }
 }
+
+#[test]
+fn action_space_covers_enumerate_plays_and_is_legal() {
+    use guandan_rs::nn::actions::{all_plays, key_of_move};
+    let rules = RuleConfig::default();
+    for seed in 0..300u32 {
+        let mut rng = Rng::new(seed);
+        let level = 2 + rng.below(13) as i32;
+        let hands = deal(&mut rng);
+        let hand = &hands[0][..1 + rng.below(27)];
+        let actions = all_plays(hand, level, &rules);
+        // 规则引擎列出的每种出法，动作空间里都有同样的键
+        for p in enumerate_plays(hand, level, &rules) {
+            let ids: Vec<u8> = p.cards.iter().map(|c| c.id).collect();
+            let k = key_of_move(&ids, p.ty, p.rank, hand, level, &rules);
+            assert!(actions.iter().any(|a| a.key() == Some(k)), "缺少 {:?}", k);
+        }
+        // 每个动作都真能出：牌都在手里、不重复，并且就是声称的牌型和大小
+        for a in &actions {
+            let p = a.pattern.as_ref().unwrap();
+            assert!(a.cards.iter().all(|c| hand.contains(c)));
+            assert!(identify(&a.cards, level, &rules).iter().any(|q| q.ty == p.ty && q.rank == p.rank));
+        }
+    }
+}

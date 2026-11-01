@@ -10,6 +10,7 @@ pub mod cases;
 pub mod compare;
 pub mod flow;
 pub mod games;
+pub mod nn;
 pub mod patterns;
 pub mod round;
 pub mod rules;

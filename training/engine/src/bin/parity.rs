@@ -123,8 +123,43 @@ fn chunk_lines(
     }
 }
 
+/// 神经网络动作空间的合法性：随机局面下列出所有动作，写成「级牌|手牌|桌面|动作的牌,牌型,大小」交给 TypeScript 核对
+fn dump_actions(path: &str, count: u32) {
+    use guandan_rs::cards::{deal, Rng};
+    use guandan_rs::nn::actions::play_actions;
+    use guandan_rs::search::enumerate_plays;
+    let rules = RuleConfig::default();
+    let mut file = std::io::BufWriter::new(fs::File::create(path).expect("建不了文件"));
+    let ids = |cs: &[guandan_rs::cards::Card]| cs.iter().map(|c| c.id.to_string()).collect::<Vec<_>>().join(".");
+    let mut total = 0u64;
+    for i in 0..count {
+        let mut rng = Rng::new(i.wrapping_mul(2654435761) ^ 0x51ed_270b);
+        let level = 2 + rng.below(13) as i32;
+        let hands = deal(&mut rng);
+        let n = 1 + rng.below(27);
+        let hand = &hands[0][..n];
+        // 一半首出，一半随机拿另一手牌里的一个出法当桌面
+        let table = if rng.next() < 0.5 {
+            None
+        } else {
+            let plays = enumerate_plays(&hands[1], level, &rules);
+            Some(plays[rng.below(plays.len())].clone())
+        };
+        for a in play_actions(hand, table.as_ref(), level, &rules) {
+            let Some(p) = &a.pattern else { continue };
+            writeln!(file, "{}|{}|{}|{},{},{}", level, ids(hand), table.as_ref().map_or("-".into(), |t| format!("{},{},{}", ids(&t.cards), t.ty.name(), t.rank)), ids(&a.cards), p.ty.name(), p.rank).unwrap();
+            total += 1;
+        }
+    }
+    println!("{}", serde_json::json!({ "actions": total, "positions": count }));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 4 && args[1] == "actions" {
+        dump_actions(&args[2], args[3].parse().expect("局面数"));
+        return;
+    }
     if args.len() < 4 {
         eprintln!("用法：parity check|dump <数据目录> <用例> [块号 文件]");
         std::process::exit(2);

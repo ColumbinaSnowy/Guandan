@@ -294,6 +294,118 @@ fn duplicate<'py>(py: Python<'py>, jobs: &Bound<'py, PyList>, threads: usize) ->
     Ok(out)
 }
 
+fn f32_bytes<'py>(py: Python<'py>, v: &[f32]) -> Bound<'py, pyo3::types::PyBytes> {
+    let mut bytes = Vec::with_capacity(v.len() * 4);
+    for x in v {
+        bytes.extend_from_slice(&x.to_le_bytes());
+    }
+    pyo3::types::PyBytes::new(py, &bytes)
+}
+
+fn u32_bytes<'py>(py: Python<'py>, v: &[u32]) -> Bound<'py, pyo3::types::PyBytes> {
+    let mut bytes = Vec::with_capacity(v.len() * 4);
+    for x in v {
+        bytes.extend_from_slice(&x.to_le_bytes());
+    }
+    pyo3::types::PyBytes::new(py, &bytes)
+}
+
+/// 模仿学习的数据生成器：generate(seeds) 每个种子打一局，返回困难机器人的决策。
+/// 返回的 states、actions 是 float32 字节，offsets、labels 是 uint32 字节（用 numpy.frombuffer 读）
+#[pyclass(name = "ImitationData", module = "guandan_rs")]
+struct PyImitation {
+    pool: rayon::ThreadPool,
+}
+
+#[pymethods]
+impl PyImitation {
+    #[new]
+    #[pyo3(signature = (threads = 24))]
+    fn new(threads: usize) -> PyResult<Self> {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build().map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        Ok(PyImitation { pool })
+    }
+
+    fn generate<'py>(&self, py: Python<'py>, seeds: Vec<u32>) -> PyResult<Bound<'py, PyDict>> {
+        let b = py.allow_threads(|| crate::nn::imitate::generate(&seeds, &self.pool));
+        let d = PyDict::new(py);
+        d.set_item("states", f32_bytes(py, &b.states))?;
+        d.set_item("actions", f32_bytes(py, &b.actions))?;
+        d.set_item("offsets", u32_bytes(py, &b.offsets))?;
+        d.set_item("labels", u32_bytes(py, &b.labels))?;
+        d.set_item("misses", b.misses)?;
+        d.set_item("forced", b.forced)?;
+        Ok(d)
+    }
+}
+
+/// 网络和规则机器人对打：specs 是 [(种子, 统计压队友的座位, [座位 0-3 各是 "net" 或 (难度, 参数或 None)])]。
+/// 循环：pending() 拿到在等网络的局的特征 → 网络打分 → apply(局下标, 选择)，直到 done
+#[pyclass(name = "Arena", module = "guandan_rs", unsendable)]
+struct PyArena {
+    arena: crate::nn::arena::Arena,
+}
+
+#[pymethods]
+impl PyArena {
+    #[new]
+    #[pyo3(signature = (specs, threads = 24))]
+    fn new(py: Python<'_>, specs: &Bound<'_, PyList>, threads: usize) -> PyResult<Self> {
+        use crate::nn::arena::{Game, SeatKind};
+        let mut games = Vec::with_capacity(specs.len());
+        for item in specs.iter() {
+            let (seed, watch, seats): (u32, u8, Bound<'_, PyList>) = item.extract()?;
+            if seats.len() != 4 {
+                return Err(PyValueError::new_err("要 4 个座位"));
+            }
+            let mut kinds = [SeatKind::Net; 4];
+            for (i, s) in seats.iter().enumerate() {
+                kinds[i] = if s.extract::<String>().is_ok_and(|x| x == "net") { SeatKind::Net } else { SeatKind::Bot(policy_from(&s)?) };
+            }
+            games.push(Game::new(seed, watch, kinds));
+        }
+        let arena = py.allow_threads(|| crate::nn::arena::Arena::new(games, threads)).map_err(PyRuntimeError::new_err)?;
+        Ok(PyArena { arena })
+    }
+
+    #[getter]
+    fn done(&self) -> bool {
+        self.arena.done()
+    }
+
+    fn pending<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let (idx, states, actions, offsets) = self.arena.pending();
+        let d = PyDict::new(py);
+        d.set_item("games", u32_bytes(py, &idx))?;
+        d.set_item("states", f32_bytes(py, &states))?;
+        d.set_item("actions", f32_bytes(py, &actions))?;
+        d.set_item("offsets", u32_bytes(py, &offsets))?;
+        Ok(d)
+    }
+
+    fn apply(&mut self, py: Python<'_>, games: Vec<u32>, choices: Vec<u32>) {
+        let arena = &mut self.arena;
+        py.allow_threads(|| arena.apply(&games, &choices));
+    }
+
+    /// 每局：名次、统计座位的压队友次数、网络决策次数
+    fn results<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        let out = PyList::empty(py);
+        for g in &self.arena.games {
+            let d = PyDict::new(py);
+            d.set_item("seed", g.seed)?;
+            d.set_item("finish_order", g.round.finish_order.clone())?;
+            d.set_item("over", g.over())?;
+            d.set_item("partner_chances", g.partner_chances)?;
+            d.set_item("overtakes", g.overtakes)?;
+            d.set_item("needless", g.needless)?;
+            d.set_item("net_decisions", g.net_decisions)?;
+            out.append(d)?;
+        }
+        Ok(out)
+    }
+}
+
 /// 牌 id → (花色, 点数)：花色是 "S" "H" "C" "D" "J"（王），点数 2-14，小王 16，大王 17
 #[pyfunction]
 fn card_info(id: u8) -> PyResult<(String, u8)> {
@@ -339,6 +451,10 @@ fn guandan_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(card_info, m)?)?;
     m.add_function(wrap_pyfunction!(simulate, m)?)?;
     m.add_function(wrap_pyfunction!(duplicate, m)?)?;
+    m.add_class::<PyImitation>()?;
+    m.add_class::<PyArena>()?;
+    m.add("STATE_DIM", crate::nn::features::STATE_DIM)?;
+    m.add("ACTION_DIM", crate::nn::features::ACTION_DIM)?;
     use crate::ai::strategy::{DEFAULT_BOT_PARAMS, HARD_BOT_PARAMS, PARAM_NAMES};
     m.add("PARAM_NAMES", PARAM_NAMES.to_vec())?;
     m.add("DEFAULT_PARAMS", DEFAULT_BOT_PARAMS.to_array().to_vec())?;

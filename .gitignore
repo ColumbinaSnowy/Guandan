@@ -16,3 +16,4 @@ training/*.out
 training/parity/.data/
 training/engine/target/
 training/.venv/
+__pycache__/

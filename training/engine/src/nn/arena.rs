@@ -166,6 +166,11 @@ impl Game {
     pub fn waiting(&self) -> bool {
         self.pending.is_some()
     }
+
+    /// 在等网络的是哪个座位
+    pub fn pending_seat(&self) -> Seat {
+        self.pending.as_ref().unwrap().0
+    }
 }
 
 pub struct Arena {
@@ -186,20 +191,36 @@ impl Arena {
         self.pool.install(|| games.par_iter_mut().for_each(|g| g.advance()));
     }
 
-    /// 在等网络的局：(局的下标, 状态特征, 候选动作特征, 每局候选的偏移)
-    pub fn pending(&self) -> (Vec<u32>, Vec<f32>, Vec<f32>, Vec<u32>) {
-        let mut idx = Vec::new();
-        let mut states = Vec::new();
+    /// 在等网络的局：(局的下标, 轮到的座位, 状态特征, 候选动作特征, 每局候选的偏移)。
+    /// 每个候选都要算一遍剩下的牌怎么拆，很费时，所以多线程算
+    pub fn pending(&self) -> (Vec<u32>, Vec<u32>, Vec<f32>, Vec<f32>, Vec<u32>) {
+        let games = &self.games;
+        let parts: Vec<(u32, u32, Vec<f32>, Vec<f32>, usize)> = self.pool.install(|| {
+            games
+                .par_iter()
+                .enumerate()
+                .filter(|(_, g)| g.waiting())
+                .map(|(i, g)| {
+                    let mut s = Vec::with_capacity(STATE_DIM);
+                    let mut a = Vec::new();
+                    let n = g.write_pending(&mut s, &mut a);
+                    (i as u32, g.pending_seat() as u32, s, a, n)
+                })
+                .collect()
+        });
+        let mut idx = Vec::with_capacity(parts.len());
+        let mut seats = Vec::with_capacity(parts.len());
+        let mut states = Vec::with_capacity(parts.len() * STATE_DIM);
         let mut actions = Vec::new();
         let mut offsets = vec![0u32];
-        for (i, g) in self.games.iter().enumerate() {
-            if g.waiting() {
-                let n = g.write_pending(&mut states, &mut actions);
-                idx.push(i as u32);
-                offsets.push(offsets.last().unwrap() + n as u32);
-            }
+        for (i, seat, s, a, n) in parts {
+            idx.push(i);
+            seats.push(seat);
+            states.extend_from_slice(&s);
+            actions.extend_from_slice(&a);
+            offsets.push(offsets.last().unwrap() + n as u32);
         }
-        (idx, states, actions, offsets)
+        (idx, seats, states, actions, offsets)
     }
 
     /// choices[i] 是 pending() 里第 i 局选的候选下标

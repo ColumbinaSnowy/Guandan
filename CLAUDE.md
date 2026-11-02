@@ -42,6 +42,8 @@ training/            训练 AI：PLAN.md 总体计划；evolve/ 规则机器人�
   engine/            Rust 版规则引擎 guandan_rs（逐模块移植 src/ 的引擎和简单机器人，rayon 多线程，PyO3 的 Python 接口），见 engine/README.md
   parity/            TypeScript 和 Rust 引擎的一致性测试（npm run parity）
   cma/               阶段 1：Python 的 cma 库 + Rust 引擎跑复式对局进化参数，用法见 cma/README.md
+  imitate/           阶段 1：神经网络模仿困难机器人（PyTorch），见 imitate/README.md
+  selfplay/          阶段 2：Deep Monte-Carlo 自我对战，从模仿网络出发，见 selfplay/README.md
 deploy/              setup.sh 服务器一键安装，upload.ps1 构建并上传网页和游戏服务器
 ```
 

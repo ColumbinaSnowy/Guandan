@@ -374,9 +374,11 @@ impl PyArena {
     }
 
     fn pending<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let (idx, states, actions, offsets) = self.arena.pending();
+        let arena = &self.arena;
+        let (idx, seats, states, actions, offsets) = py.allow_threads(|| arena.pending());
         let d = PyDict::new(py);
         d.set_item("games", u32_bytes(py, &idx))?;
+        d.set_item("seats", u32_bytes(py, &seats))?;
         d.set_item("states", f32_bytes(py, &states))?;
         d.set_item("actions", f32_bytes(py, &actions))?;
         d.set_item("offsets", u32_bytes(py, &offsets))?;

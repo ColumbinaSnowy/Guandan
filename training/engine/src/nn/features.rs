@@ -6,13 +6,14 @@
 //! 网络从级牌那一组特征知道它是逢人配。
 
 use crate::ai::memory::build_memory;
+use crate::ai::plan::{plan_hand, structure_count};
 use crate::cards::*;
 use crate::flow::{Phase, RoundState};
 use crate::patterns::{Pattern, PATTERN_TYPES};
 use crate::round::MatchState;
 use crate::rules::RuleConfig;
 
-use super::actions::{ActKind, Action};
+use super::actions::{key_of_move, ActKind, Action, Key};
 
 pub const CARD_KINDS: usize = 54;
 
@@ -46,10 +47,28 @@ pub const STATE_DIM: usize = 54 // 手牌
     + 3 // 阶段：进贡、还贡、出牌
     + 4 // 谁已经出完
     + 3 * 10 * 2 // 其他三人在哪种牌型面前过过（有没有、最小的大小）
-    + 4; // 桌面那手牌之后谁已经过了
+    + 4 // 桌面那手牌之后谁已经过了
+    + 2; // 自己的手牌最少几手、有几个炸弹/同花顺/顺子（规则机器人最依赖的两个量）
 
 /// 动作特征的长度
-pub const ACTION_DIM: usize = 54 + 11 + 3 + 2 + 2;
+pub const ACTION_DIM: usize = 54 + 11 + 3 + 2 + 2 + 7;
+
+/// 一个决策里所有候选共用的东西：现在的手牌规划
+pub struct Context {
+    plan_hands: usize,
+    structures: usize,
+    plan_keys: Vec<Key>,
+}
+
+pub fn context(hand: &[Card], level: i32, rules: &RuleConfig) -> Context {
+    let plan = plan_hand(hand, level, rules);
+    let plan_keys = plan
+        .patterns
+        .iter()
+        .map(|p| key_of_move(&p.cards.iter().map(|c| c.id).collect::<Vec<_>>(), p.ty, p.rank, hand, level, rules))
+        .collect();
+    Context { plan_hands: plan.hands, structures: structure_count(&plan), plan_keys }
+}
 
 /// 相对座位：0 自己，1 下家，2 对家，3 上家
 #[inline]
@@ -153,10 +172,16 @@ pub fn state_features(round: &RoundState, seat: Seat, m: &MatchState, rules: &Ru
         f[o + rel(seat, s)] = 1.0;
     }
     o += 4;
+
+    let plan = plan_hand(hand, level, rules);
+    f[o] = plan.hands as f32 / 27.0;
+    f[o + 1] = structure_count(&plan) as f32 / 5.0;
+    o += 2;
     debug_assert_eq!(o, STATE_DIM);
 }
 
-pub fn action_features(a: &Action, hand_len: usize, out: &mut Vec<f32>) {
+pub fn action_features(a: &Action, hand: &[Card], ctx: &Context, level: i32, rules: &RuleConfig, out: &mut Vec<f32>) {
+    let hand_len = hand.len();
     let start = out.len();
     out.resize(start + ACTION_DIM, 0.0);
     let f = &mut out[start..];
@@ -187,5 +212,20 @@ pub fn action_features(a: &Action, hand_len: usize, out: &mut Vec<f32>) {
     f[o] = left as f32 / 27.0;
     f[o + 1] = if a.kind == ActKind::Play && left == 0 { 1.0 } else { 0.0 };
     o += 2;
+
+    // 出了这手（或进贡、还贡这张）之后剩下的牌怎么拆：规则机器人几乎每一步都看这个
+    let rest: Vec<Card> = hand.iter().copied().filter(|c| !a.cards.iter().any(|x| x.id == c.id)).collect();
+    let rp = plan_hand(&rest, level, rules);
+    let played_structure = a.pattern.as_ref().is_some_and(|p| crate::patterns::is_bomb(p) || p.ty == crate::patterns::PatternType::Straight);
+    let kept = ctx.structures as i64 - played_structure as i64;
+    f[o] = rp.hands as f32 / 27.0;
+    f[o + 1] = ((rp.hands as f32 - ctx.plan_hands as f32) / 5.0).clamp(-1.0, 1.0);
+    f[o + 2] = if (structure_count(&rp) as i64) < kept { 1.0 } else { 0.0 };
+    f[o + 3] = if a.key().is_some_and(|k| ctx.plan_keys.contains(&k)) { 1.0 } else { 0.0 };
+    let top = a.cards.iter().map(|c| card_value(c, level)).max().unwrap_or(0);
+    f[o + 4] = top as f32 / 17.0;
+    f[o + 5] = if top >= LEVEL_VALUE { 1.0 } else { 0.0 };
+    f[o + 6] = if a.pattern.as_ref().is_some_and(crate::patterns::is_bomb) { 1.0 } else { 0.0 };
+    o += 7;
     debug_assert_eq!(o, ACTION_DIM);
 }

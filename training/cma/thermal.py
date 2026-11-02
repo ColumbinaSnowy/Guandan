@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -57,6 +58,16 @@ def read_gpu() -> float | None:
         return max(temps) if temps else None
     except Exception:
         return None
+
+
+def keep_awake() -> None:
+    """训练期间不让 Windows 自动睡眠（睡眠后 LibreHardwareMonitor 常常就关了，训练会因为读不到温度而停下）。
+    进程退出后自动恢复，不改系统设置。"""
+    if sys.platform == "win32":
+        import ctypes
+
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
 
 
 def fmt(t: float | None) -> str:

@@ -32,9 +32,10 @@ impl Batch {
             self.offsets.push(0);
         }
         state_features(round, seat, m, rules, &mut self.states);
-        let hand_len = round.hands[seat as usize].len();
+        let hand = &round.hands[seat as usize];
+        let ctx = context(hand, round.level, rules);
         for a in cands {
-            action_features(a, hand_len, &mut self.actions);
+            action_features(a, hand, &ctx, round.level, rules, &mut self.actions);
         }
         let last = *self.offsets.last().unwrap();
         self.offsets.push(last + cands.len() as u32);

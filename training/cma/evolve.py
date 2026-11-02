@@ -26,7 +26,7 @@ import cma
 import guandan_rs as g
 
 sys.path.insert(0, str(Path(__file__).parent))
-from thermal import Limits, ThermalGuard, fmt, read_cpu, read_gpu  # noqa: E402
+from thermal import Limits, ThermalGuard, fmt, keep_awake, read_cpu, read_gpu  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "training" / "runs"
@@ -121,6 +121,7 @@ def run(args) -> None:
 
 
 def _run(r: Run, args) -> None:
+    keep_awake()
     state_path = r.dir / "state.pkl"
     guard = ThermalGuard(r.log, Limits(args.cpu_max, args.gpu_max, args.cpu_resume, args.gpu_resume), require_cpu=not args.no_cpu_temp)
     cpu, gpu = read_cpu(), read_gpu()

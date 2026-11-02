@@ -153,10 +153,12 @@ impl Game {
 
     pub fn write_pending(&self, states: &mut Vec<f32>, actions: &mut Vec<f32>) -> usize {
         let (seat, cands) = self.pending.as_ref().unwrap();
-        state_features(&self.round, *seat, &self.m, &RuleConfig::default(), states);
-        let n = self.round.hands[*seat as usize].len();
+        let rules = RuleConfig::default();
+        state_features(&self.round, *seat, &self.m, &rules, states);
+        let hand = &self.round.hands[*seat as usize];
+        let ctx = context(hand, self.round.level, &rules);
         for a in cands {
-            action_features(a, n, actions);
+            action_features(a, hand, &ctx, self.round.level, &rules, actions);
         }
         cands.len()
     }

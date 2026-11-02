@@ -27,7 +27,7 @@ import guandan_rs as g
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parents[1] / "cma"))
 from model import Groups, Scorer, unpack  # noqa: E402
-from thermal import Limits, ThermalGuard, fmt, read_cpu  # noqa: E402
+from thermal import Limits, ThermalGuard, fmt, keep_awake, read_cpu  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "training" / "runs"
@@ -95,6 +95,7 @@ def train(args) -> None:
     if read_cpu() is None and not args.no_cpu_temp:
         sys.exit("读不到 CPU 温度：请以管理员身份运行 LibreHardwareMonitor 并打开网页服务（或加 --no-cpu-temp）")
 
+    keep_awake()
     model = Scorer(S, A, args.hidden).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     ckpt_path = run_dir / "checkpoint.pt"

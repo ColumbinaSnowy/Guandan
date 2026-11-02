@@ -142,20 +142,25 @@ def train(args) -> None:
     th.start()
 
     budget = args.minutes * 60
-    started = time.time() - state["seconds"]
-    last_eval = time.time()
+
+    def clock():
+        """不算过热暂停的时间：暂停时训练也在等数据，不该占用计划的时长和学习率进度"""
+        return time.time() - guard.paused_seconds
+
+    started = clock() - state["seconds"]
+    last_eval = clock()
     loss_avg = None
     log(f"开始训练：计划 {args.minutes} 分钟（总共到 {(state['seconds'] + budget) / 60:.0f} 分钟），每批 {args.chunk} 局，小批 {args.batch} 个决策")
-    end_at = time.time() + budget
+    end_at = clock() + budget
     total = state["seconds"] + budget  # 学习率按「到这次结束为止的总时长」安排
     try:
-        while time.time() < end_at:
+        while clock() < end_at:
             n_seeds, arrs = q.get()
             state["seeds_used"] += n_seeds
             for mb in shuffled_minibatches(arrs, args.batch, rng):
                 st, ac, groups, lab = to_device(mb, device)
                 # 学习率：前 2% 预热，之后按总时长余弦下降到 10%
-                frac = min(1.0, (time.time() - started) / total)
+                frac = min(1.0, (clock() - started) / total)
                 lr = args.lr * (min(1.0, frac / 0.02) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * frac))))
                 for pg in opt.param_groups:
                     pg["lr"] = lr
@@ -167,9 +172,9 @@ def train(args) -> None:
                 state["step"] += 1
                 state["decisions"] += len(lab)
                 loss_avg = loss.item() if loss_avg is None else 0.98 * loss_avg + 0.02 * loss.item()
-            if time.time() - last_eval >= args.eval_minutes * 60 or time.time() >= end_at:
-                last_eval = time.time()
-                state["seconds"] = time.time() - started
+            if clock() - last_eval >= args.eval_minutes * 60 or clock() >= end_at:
+                last_eval = clock()
+                state["seconds"] = clock() - started
                 acc, vloss = evaluate_accuracy(model, val, device)
                 best = acc > state["best_acc"]
                 if best:
@@ -280,10 +285,15 @@ def evaluate(args) -> None:
     ]
     out = []
     for name, us, them in rows:
-        if NET in us:
-            r = play_arena(model, device, us, them, seeds, args.threads)
-        else:
-            r = g.duplicate([(us, them, seeds)], threads=args.threads)[0]
+        r = None
+        for i in range(0, len(seeds), args.chunk):
+            guard.wait_cool()
+            part = seeds[i:i + args.chunk]
+            if NET in us:
+                q = play_arena(model, device, us, them, part, args.threads)
+            else:
+                q = g.duplicate([(us, them, part)], threads=args.threads)[0]
+            r = dict(q) if r is None else {k: r[k] + q[k] for k in r}
         mean, err = per_round(r)
         ch = max(1, r["partner_chances"])
         row = {"lineup": name, "score": mean, "stderr": err, "win": r["wins"] / r["rounds"], "double": r["doubles"] / r["rounds"],
@@ -309,21 +319,22 @@ def main() -> None:
     pt.add_argument("--hidden", type=int, default=512)
     pt.add_argument("--lr", type=float, default=1e-3)
     pt.add_argument("--batch", type=int, default=2048, help="每个小批多少个决策")
-    pt.add_argument("--chunk", type=int, default=800, help="每次生成多少局")
+    pt.add_argument("--chunk", type=int, default=200, help="每次生成多少局（小一点，温度查得勤）")
     pt.add_argument("--val-seeds", type=int, default=2000)
     pt.add_argument("--eval-minutes", type=float, default=5)
-    pt.add_argument("--threads", type=int, default=22, help="生成数据的线程（留两个给训练）")
+    pt.add_argument("--threads", type=int, default=16, help="生成数据的线程（少用几个，CPU 不至于太热）")
     pt.add_argument("--no-cpu-temp", action="store_true")
-    pt.add_argument("--cpu-max", type=float, default=90)
+    pt.add_argument("--cpu-max", type=float, default=85)
     pt.add_argument("--gpu-max", type=float, default=80)
-    pt.add_argument("--cpu-resume", type=float, default=80)
+    pt.add_argument("--cpu-resume", type=float, default=75)
     pt.add_argument("--gpu-resume", type=float, default=70)
     pe = sub.add_parser("eval")
     pe.add_argument("--name", required=True)
     pe.add_argument("--pairs", type=int, default=2000)
     pe.add_argument("--base", type=int, default=EVAL_BASE)
     pe.add_argument("--last", action="store_true", help="用最后的检查点，而不是验证最好的")
-    pe.add_argument("--threads", type=int, default=24)
+    pe.add_argument("--threads", type=int, default=16)
+    pe.add_argument("--chunk", type=int, default=250, help="每次打多少副，之间查一次温度")
     pe.add_argument("--no-cpu-temp", action="store_true")
     args = p.parse_args()
     train(args) if args.cmd == "train" else evaluate(args)

@@ -2,7 +2,8 @@
 
 - CPU：读 LibreHardwareMonitor 的网页服务（要以管理员身份运行，并打开 Options → Remote Web Server，默认端口 8085）。
 - GPU：nvidia-smi。
-- CPU 超过 90°C 或 GPU 超过 80°C 暂停；两个都降到 80°C / 70°C 以下才继续。
+- CPU 超过 85°C 或 GPU 超过 80°C 暂停；两个都降到 75°C / 70°C 以下才继续。
+  （原来 CPU 是 90°C，但只在每批开始前查一次，满载时一批没打完就冲到 95°C；以不伤电脑为主，改低并配合小批、少线程。）
 - 读不到 CPU 温度时当作过热（宁可停下也不盲跑），除非明确关掉。
 """
 from __future__ import annotations
@@ -20,9 +21,9 @@ LHM_URL = "http://127.0.0.1:8085/data.json"
 
 @dataclass
 class Limits:
-    cpu_pause: float = 90
+    cpu_pause: float = 85
     gpu_pause: float = 80
-    cpu_resume: float = 80
+    cpu_resume: float = 75
     gpu_resume: float = 70
 
 

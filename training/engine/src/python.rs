@@ -402,6 +402,7 @@ impl PyArena {
             d.set_item("overtakes", g.overtakes)?;
             d.set_item("needless", g.needless)?;
             d.set_item("net_decisions", g.net_decisions)?;
+            d.set_item("let_out", g.let_out)?;
             out.append(d)?;
         }
         Ok(out)

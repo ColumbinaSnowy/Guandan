@@ -33,6 +33,9 @@ pub struct Game {
     pub needless: u32,
     pub net_decisions: u32,
     pub steps: u32,
+    /// 「放跑」：统计座位刚出完牌或刚过，本队还没再出牌，对手就出完了
+    pub let_out: u32,
+    armed: bool,
 }
 
 impl Game {
@@ -41,7 +44,7 @@ impl Game {
         let setup = setup_of(seed);
         let m = match_of(seed, setup.level);
         let round = create_round(setup.level, setup.hands, setup.leader, setup.tribute.as_ref(), &rules);
-        Game { seed, watch, seats, round, m, pending: None, partner_chances: 0, overtakes: 0, needless: 0, net_decisions: 0, steps: 0 }
+        Game { seed, watch, seats, round, m, pending: None, partner_chances: 0, overtakes: 0, needless: 0, net_decisions: 0, steps: 0, let_out: 0, armed: false }
     }
 
     pub fn over(&self) -> bool {
@@ -66,6 +69,22 @@ impl Game {
             if is_needless_overtake(&self.round, seat, n) {
                 self.needless += 1;
             }
+        }
+    }
+
+    /// 出牌阶段每一步之后调用
+    fn note_let_out(&mut self, seat: Seat, played: bool) {
+        if team_of(seat) == team_of(self.watch) {
+            if seat == self.watch {
+                self.armed = true;
+            } else if played {
+                self.armed = false;
+            }
+        } else if played && self.round.hands[seat as usize].is_empty() {
+            if self.armed {
+                self.let_out += 1;
+            }
+            self.armed = false;
         }
     }
 
@@ -114,6 +133,7 @@ impl Game {
                                 BotMove::Play { card_ids, ty, rank } => self.round.play_cards(seat, card_ids, &rules, Some((*ty, *rank))),
                             };
                             res.expect("机器人的出牌应当合规");
+                            self.note_let_out(seat, played.is_some());
                         }
                     }
                 }
@@ -136,10 +156,14 @@ impl Game {
     }
 
     fn choose_inner(&mut self, seat: Seat, a: &Action, rules: &RuleConfig) {
-        if self.round.phase == Phase::Playing {
+        let playing = self.round.phase == Phase::Playing;
+        if playing {
             self.note_overtake(seat, if a.kind == ActKind::Play { Some(a.cards.len()) } else { None });
         }
         self.apply_action(seat, a, rules);
+        if playing {
+            self.note_let_out(seat, a.kind == ActKind::Play);
+        }
     }
 
     /// 网络选了第 index 个候选

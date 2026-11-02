@@ -48,7 +48,46 @@ pub const STATE_DIM: usize = 54 // 手牌
     + 4 // 谁已经出完
     + 3 * 10 * 2 // 其他三人在哪种牌型面前过过（有没有、最小的大小）
     + 4 // 桌面那手牌之后谁已经过了
-    + 2; // 自己的手牌最少几手、有几个炸弹/同花顺/顺子（规则机器人最依赖的两个量）
+    + 2 // 自己的手牌最少几手、有几个炸弹/同花顺/顺子（规则机器人最依赖的两个量）
+    + SEQ_DIM; // 出牌顺序（阶段 2 加的，接在最后，旧网络的权重对得上前面）
+
+/// 每人最近几手牌
+pub const SEQ_PLAYS: usize = 6;
+/// 每手：牌型 10 + 大小 + 张数 + 是不是首出 + 离现在多久
+const SEQ_ITEM: usize = 10 + 4;
+/// 四个座位最近几手 + 每人首出了几次
+pub const SEQ_DIM: usize = 4 * SEQ_PLAYS * SEQ_ITEM + 4;
+
+/// 整局的出牌（不含过），按先后顺序：(座位, 牌型, 是不是首出)。
+/// 「首出」= 出牌时桌上没牌（新一轮由他领出，包括接风）。按 flow.rs 过牌的规则重放：
+/// 除桌面那手的主人外，还有牌的人都过了，这一轮就结束
+pub fn plays_in_order(history: &[crate::flow::HistoryEntry]) -> Vec<(Seat, &Pattern, bool)> {
+    let mut left = [27usize; 4];
+    let mut owner: Option<Seat> = None;
+    let mut passed: Vec<Seat> = Vec::new();
+    let mut out = Vec::new();
+    for e in history {
+        match &e.pattern {
+            Some(p) => {
+                out.push((e.seat, p, owner.is_none()));
+                left[e.seat as usize] = left[e.seat as usize].saturating_sub(p.cards.len());
+                owner = Some(e.seat);
+                passed.clear();
+            }
+            None => {
+                passed.push(e.seat);
+                if let Some(o) = owner {
+                    let waiting = (0..4u8).any(|s| s != o && left[s as usize] > 0 && !passed.contains(&s));
+                    if !waiting {
+                        owner = None;
+                        passed.clear();
+                    }
+                }
+            }
+        }
+    }
+    out
+}
 
 /// 动作特征的长度
 pub const ACTION_DIM: usize = 54 + 11 + 3 + 2 + 2 + 7;
@@ -177,6 +216,29 @@ pub fn state_features(round: &RoundState, seat: Seat, m: &MatchState, rules: &Ru
     f[o] = plan.hands as f32 / 27.0;
     f[o + 1] = structure_count(&plan) as f32 / 5.0;
     o += 2;
+
+    // 出牌顺序：暗示和读牌都靠这个（比如对家一拿到牌权就出小对子）
+    let plays = plays_in_order(&round.history);
+    let total = plays.len();
+    for (i, (s, p, lead)) in plays.iter().enumerate().rev() {
+        let r = rel(seat, *s);
+        let rank_in_seat = plays[i + 1..].iter().filter(|(x, _, _)| x == s).count();
+        if rank_in_seat < SEQ_PLAYS {
+            let b = o + (r * SEQ_PLAYS + rank_in_seat) * SEQ_ITEM;
+            f[b + type_index(p)] = 1.0;
+            f[b + 10] = p.rank as f32 / 17.0;
+            f[b + 11] = p.length as f32 / 10.0;
+            f[b + 12] = if *lead { 1.0 } else { 0.0 };
+            f[b + 13] = ((total - 1 - i) as f32 / 40.0).min(1.0);
+        }
+    }
+    o += 4 * SEQ_PLAYS * SEQ_ITEM;
+    for (s, _, lead) in &plays {
+        if *lead {
+            f[o + rel(seat, *s)] += 0.1;
+        }
+    }
+    o += 4;
     debug_assert_eq!(o, STATE_DIM);
 }
 

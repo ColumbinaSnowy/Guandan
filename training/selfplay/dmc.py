@@ -57,11 +57,24 @@ LINEUPS = [
 ]
 
 
-def load_scorer(path: Path, device, hidden: int = 512) -> Scorer:
-    m = Scorer(S, A, hidden).to(device)
+def load_scorer(path: Path, device, hidden: int = 512, state_dim: int | None = None) -> Scorer:
+    """state_dim 为空时按文件里的维度建网络（旧网络 m2 只认前 556 维状态特征）；
+    给了更大的 state_dim 时，多出来的特征对应的权重补 0，所以打法和原来完全一样"""
     data = torch.load(path, map_location=device)
-    m.load_state_dict(data["model"] if "model" in data else data)
+    sd = data["model"] if "model" in data else data
+    old = sd["state.0.weight"].shape[1]
+    dim = state_dim or old
+    m = Scorer(dim, A, hidden).to(device)
+    if dim > old:
+        w = torch.zeros((sd["state.0.weight"].shape[0], dim), device=device)
+        w[:, :old] = sd["state.0.weight"]
+        sd = dict(sd, **{"state.0.weight": w})
+    m.load_state_dict(sd)
     return m
+
+
+def in_dim(m: Scorer) -> int:
+    return m.state[0].in_features
 
 
 def frozen(model: Scorer) -> Scorer:
@@ -100,7 +113,8 @@ def score_batch(models: dict, kinds: np.ndarray, st, ac, owner, device) -> torch
         rm = dm[owner]
         remap = torch.cumsum(dm.long(), 0) - 1
         with torch.no_grad():
-            scores[rm] = models[name](st[dm], ac[rm], remap[owner[rm]])
+            m = models[name]
+            scores[rm] = m(st[dm][:, :in_dim(m)], ac[rm], remap[owner[rm]])
     return scores
 
 
@@ -141,16 +155,25 @@ class Trainer:
         self.args, self.log, self.device = args, log, device
         self.rng = np.random.default_rng(args.seed)
         self.m2 = frozen(load_scorer(Path(args.init), device))
-        self.model = load_scorer(Path(args.init), device).train()
+        self.model = load_scorer(Path(args.init), device, state_dim=S).train()
         self.opt = torch.optim.AdamW(self.model.parameters(), lr=args.lr, weight_decay=1e-5)
         self.snaps: list[Scorer] = []
         self.buf = Buffer(args.buffer, device)
         self.state = {"seconds": 0.0, "games": 0, "decisions": 0, "updates": 0, "best": None, "evals": [],
                       "last_snap": 0.0, "last_eval": 0.0}
         self.stats: dict[str, list] = {}
+        self.pol = (args.top_k, args.beta)
+
+    def update_pol(self, total_seconds: float) -> None:
+        """预热之后，beta 和可挑的出法数从起始值线性放宽到结束值：Q 越学越准，就越让它说了算"""
+        a = self.args
+        w = a.warmup_minutes * 60
+        frac = min(1.0, max(0.0, (self.state["seconds"] - w) / max(1.0, total_seconds - w)))
+        self.pol = (round(a.top_k + (a.top_k_end - a.top_k) * frac), a.beta + (a.beta_end - a.beta) * frac)
 
     # ---------- 检查点 ----------
     def save(self, path: Path) -> None:
+        self.state["pol"] = list(self.pol)
         data = {"model": self.model.state_dict(), "opt": self.opt.state_dict(), "state": self.state,
                 "snaps": [s.state_dict() for s in self.snaps], "rng": self.rng.bit_generator.state, "args": vars(self.args)}
         tmp = path.with_suffix(".tmp")
@@ -164,7 +187,7 @@ class Trainer:
         self.state = ck["state"]
         self.rng.bit_generator.state = ck["rng"]
         for sd in ck["snaps"]:
-            m = Scorer(S, A, self.args.hidden).to(self.device)
+            m = Scorer(sd["state.0.weight"].shape[1], A, self.args.hidden).to(self.device)
             m.load_state_dict(sd)
             self.snaps.append(frozen(m))
 
@@ -214,7 +237,7 @@ class Trainer:
             ac = torch.from_numpy(np.frombuffer(p["actions"], np.float32).reshape(-1, A).copy()).to(dev)
             groups = Groups(offsets, dev)
             dk = np.array([kinds[gi][si] for gi, si in zip(games, seats)])
-            logits = scored(models, dk, st, ac, groups, (self.args.top_k, self.args.beta), dev)
+            logits = scored(models, dk, st, ac, groups, self.pol, dev)
             counts = torch.from_numpy(np.diff(offsets)).to(dev)
             cur = torch.from_numpy(dk == "cur").to(dev)
             r = torch.rand(len(games), device=dev)
@@ -303,7 +326,7 @@ def arena_eval(models: dict, us, them, seeds, threads, device, pol):
         arena.apply(games.tolist(), logits.argmax(1).cpu().numpy().astype(np.uint32).tolist())
     res = arena.results()
     out = {"score": 0, "sq": 0, "pairs": len(seeds), "rounds": 0, "wins": 0, "doubles": 0, "doubled": 0,
-           "overtakes": 0, "partner_chances": 0, "needless": 0}
+           "overtakes": 0, "partner_chances": 0, "needless": 0, "let_out": 0}
     for i in range(0, len(res), 2):
         pair = 0
         for rr, our in ((res[i], 0), (res[i + 1], 1)):
@@ -313,8 +336,8 @@ def arena_eval(models: dict, us, them, seeds, threads, device, pol):
             out["wins"] += s > 0
             out["doubles"] += s == 3
             out["doubled"] += s == -3
-            for k in ("overtakes", "partner_chances", "needless"):
-                out[k] += rr[k]
+            for k in ("overtakes", "partner_chances", "needless", "let_out"):
+                out[k] += rr.get(k, 0)  # 旧版引擎没有 let_out
         out["score"] += pair
         out["sq"] += pair * pair
     return out
@@ -328,24 +351,22 @@ def duplicate_rows(models, rows, pairs, base, threads, chunk, guard, device, pol
         for i in range(0, len(seeds), chunk):
             guard.wait_cool()
             part = seeds[i:i + chunk]
-            if any(x not in BOTS for x in us + them):
-                q = arena_eval(models, us, them, part, threads, device, pol)
-            else:
-                q = g.duplicate([([BOTS[x] for x in us], [BOTS[x] for x in them], part)], threads=threads)[0]
+            # 规则机器人之间也在 Arena 里打（不用 duplicate），这样「放跑」等统计口径一致
+            q = arena_eval(models, us, them, part, threads, device, pol)
             r = dict(q) if r is None else {k: r[k] + q[k] for k in r}
         mean, err = per_round(r)
         ch = max(1, r["partner_chances"])
         out.append({"lineup": name, "score": mean, "stderr": err, "win": r["wins"] / r["rounds"],
                     "double": r["doubles"] / r["rounds"], "doubled": r["doubled"] / r["rounds"],
-                    "overtake": r["overtakes"] / ch, "needless": r["needless"] / ch})
+                    "overtake": r["overtakes"] / ch, "needless": r["needless"] / ch, "let_out": r["let_out"] / r["rounds"]})
     return out
 
 
 def fmt_rows(rows) -> list[str]:
-    lines = [f"{'阵容':<22}{'每局升级差':>14}{'胜率(头游)':>11}{'双上率':>8}{'被双上率':>9}{'压队友率':>9}{'不必要压队友率':>13}"]
+    lines = [f"{'阵容':<22}{'每局升级差':>14}{'胜率(头游)':>11}{'双上率':>8}{'被双上率':>9}{'压队友率':>9}{'不必要压队友率':>13}{'放跑/局':>8}"]
     for r in rows:
         lines.append(f"{r['lineup']:<22}{r['score']:>+9.3f}±{r['stderr']:.3f}{r['win']:>10.1%}{r['double']:>9.1%}{r['doubled']:>9.1%}"
-                     f"{r['overtake']:>9.1%}{r['needless']:>11.1%}")
+                     f"{r['overtake']:>9.1%}{r['needless']:>11.1%}{r['let_out']:>9.3f}")
     return lines
 
 
@@ -379,21 +400,24 @@ def train(args) -> None:
         t.load(ckpt)
         log(f"从检查点继续：已经练了 {t.state['seconds'] / 3600:.1f} 小时，{t.state['games']:,} 局，{t.state['decisions']:,} 个决策")
     log(f"起点 {args.init}；{args.threads} 线程，每批 {args.games} 局；显存上限 {args.gpu_mem} GB；"
-        f"预热 {args.warmup_minutes} 分钟；探索 {args.eps:.0%}；以 m2 为底子（beta {args.beta}，前 {args.top_k} 种）；学习率 {args.lr}")
+        f"预热 {args.warmup_minutes} 分钟；探索 {args.eps:.0%}；以 m2 为底子（beta {args.beta}→{args.beta_end}，"
+        f"前 {args.top_k}→{args.top_k_end} 种）；状态 {S} 维；学习率 {args.lr}")
 
     def evaluate_now(tag: str):
         warm = t.state["seconds"] < args.warmup_minutes * 60
         models = {"cur": t.m2 if warm else t.model.eval(), "m2": t.m2}
-        rows = duplicate_rows(models, QUICK_ROWS, args.eval_pairs, EVAL_BASE, args.threads, 250, guard, device, (args.top_k, args.beta))
+        rows = duplicate_rows(models, QUICK_ROWS, args.eval_pairs, EVAL_BASE, args.threads, 250, guard, device, t.pol)
         t.model.train()
         main = rows[0]["score"]
         best = t.state["best"]
         is_best = best is None or main > best
         if is_best:
             t.state["best"] = main
+            t.state["best_pol"] = list(t.pol)
             torch.save(t.model.state_dict(), run_dir / "best.pt")
         t.state["evals"].append({"hours": t.state["seconds"] / 3600, "rows": rows})
-        log(f"复式评估（{tag}，{args.eval_pairs} 副）：" + "；".join(f"{r['lineup']} {r['score']:+.3f}±{r['stderr']:.3f}" for r in rows)
+        log(f"复式评估（{tag}，{args.eval_pairs} 副，beta {t.pol[1]:.1f}、前 {t.pol[0]} 种）："
+            + "；".join(f"{r['lineup']} {r['score']:+.3f}±{r['stderr']:.3f}（放跑 {r['let_out']:.3f}/局）" for r in rows)
             + ("  ★" if is_best else ""))
         return rows
 
@@ -411,8 +435,10 @@ def train(args) -> None:
     last_save = last_log = clock()
     loss_avg = None
     games_at_log, dec_at_log = t.state["games"], t.state["decisions"]
+    total_seconds = t.state["seconds"] + budget
     while clock() < end_at:
         guard.wait_cool()
+        t.update_pol(total_seconds)
         warm = t.state["seconds"] < args.warmup_minutes * 60
         new = t.play(args.games, warm)
         loss = t.learn(new)
@@ -457,6 +483,13 @@ def evaluate(args) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     path = run_dir / ("checkpoint.pt" if args.last else "best.pt")
     models = {"cur": load_scorer(path, device).eval(), "m2": load_scorer(Path(args.init), device).eval()}
+    if args.beta is None or args.top_k is None:
+        # 用存 best.pt 那一刻的出牌方式（beta、可挑的出法数）；老的检查点没记，就用训练参数
+        st = torch.load(run_dir / "checkpoint.pt", map_location="cpu", weights_only=False)
+        a = st["args"]
+        top_k, beta = st["state"].get("best_pol" if not args.last else "pol") or (a["top_k"], a["beta"])
+        args.top_k = top_k if args.top_k is None else args.top_k
+        args.beta = beta if args.beta is None else args.beta
     guard = ThermalGuard(print, require_cpu=not args.no_cpu_temp)
     rows = [
         ("网络×2      对 普通×2", ["cur", "cur"], ["normal", "normal"]),
@@ -500,6 +533,8 @@ def main() -> None:
     pt.add_argument("--warmup-minutes", type=float, default=40)
     pt.add_argument("--top-k", type=int, default=3, help="按 Q 出牌时只在 m2 的前几种出法里挑（0 不限制）")
     pt.add_argument("--beta", type=float, default=2.0, help="分数 = log π_m2 + beta × Q；越大越相信 Q")
+    pt.add_argument("--beta-end", type=float, default=6.0, help="训练结束时的 beta（预热后线性放宽）")
+    pt.add_argument("--top-k-end", type=int, default=6, help="训练结束时可挑的出法数")
     pt.add_argument("--snap-minutes", type=float, default=30, help="多久存一个历史版本进对手池")
     pt.add_argument("--max-snaps", type=int, default=8)
     pt.add_argument("--eval-minutes", type=float, default=30)
@@ -518,8 +553,8 @@ def main() -> None:
     pe.add_argument("--last", action="store_true")
     pe.add_argument("--threads", type=int, default=16)
     pe.add_argument("--chunk", type=int, default=250)
-    pe.add_argument("--top-k", type=int, default=3)
-    pe.add_argument("--beta", type=float, default=2.0)
+    pe.add_argument("--top-k", type=int, default=None)
+    pe.add_argument("--beta", type=float, default=None, help="不给就用训练结束时的 beta 和出法数")
     pe.add_argument("--no-cpu-temp", action="store_true")
     args = p.parse_args()
     train(args) if args.cmd == "train" else evaluate(args)

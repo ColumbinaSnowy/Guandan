@@ -105,3 +105,47 @@ fn action_space_covers_enumerate_plays_and_is_legal() {
         }
     }
 }
+
+#[test]
+fn plays_in_order_marks_leads_like_the_real_round() {
+    use guandan_rs::ai::strategy::{decide_move, decide_return, decide_tribute, Difficulty, DEFAULT_BOT_PARAMS};
+    use guandan_rs::bot::BotMove;
+    use guandan_rs::botgames::setup_of;
+    use guandan_rs::flow::{create_round, Phase};
+    use guandan_rs::nn::features::plays_in_order;
+    let rules = RuleConfig::default();
+    for seed in 0..200u32 {
+        let setup = setup_of(seed);
+        let mut round = create_round(setup.level, setup.hands, setup.leader, setup.tribute.as_ref(), &rules);
+        let mut leads = Vec::new();
+        let mut steps = 0;
+        while round.phase != Phase::Over && steps < 5000 {
+            steps += 1;
+            match round.phase {
+                Phase::Tributing => {
+                    let s = round.pending_tributes[0];
+                    let c = decide_tribute(&round.hands[s as usize], round.level, &rules, Difficulty::Normal);
+                    round.pay_tribute(s, c.id, &rules).unwrap();
+                }
+                Phase::Returning => {
+                    let s = round.pending_returns[0].from;
+                    let c = decide_return(&round.hands[s as usize], round.level, &rules, Difficulty::Normal);
+                    round.return_tribute(s, c.id, &rules).unwrap();
+                }
+                _ => {
+                    let s = round.turn;
+                    let d = decide_move(&round, s, &rules, Difficulty::Normal, &DEFAULT_BOT_PARAMS);
+                    match &d.mv {
+                        BotMove::Pass => round.pass_turn(s).unwrap(),
+                        BotMove::Play { card_ids, ty, rank } => {
+                            leads.push(round.table.is_none());
+                            round.play_cards(s, card_ids, &rules, Some((*ty, *rank))).unwrap()
+                        }
+                    }
+                }
+            }
+        }
+        let got: Vec<bool> = plays_in_order(&round.history).iter().map(|x| x.2).collect();
+        assert_eq!(got, leads, "种子 {seed}");
+    }
+}

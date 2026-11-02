@@ -309,6 +309,35 @@ async function mobile(deviceName, landscape) {
       lit,
     } : null;
   });
+  // 贡牌信息最长的情况（双下：两张进贡、两张还贡）放进顶部栏，看放不放得下（第一局没有贡牌，这里直接塞一份）
+  const tributeOverflow = await page.evaluate(() => {
+    const top = document.querySelector('.topbar');
+    const after = top.querySelectorAll('.team-chip')[1];
+    const item = (a, card, b, red) =>
+      `<span class="tribute-info-item"><span class="tribute-info-name">${a}</span><b class="${red ? 'red' : ''}">${card}</b>→<span class="tribute-info-name">${b}</span></span>`;
+    const div = document.createElement('div');
+    div.className = 'tribute-info';
+    div.dataset.test = '1';
+    div.innerHTML =
+      `<div class="tribute-info-line"><span class="tribute-info-title">进贡</span>${item('下家', '大王', '我', true)}${item('上家', '♦10', '对家', true)}</div>` +
+      `<div class="tribute-info-line"><span class="tribute-info-title">还贡</span>${item('我', '♣5', '下家')}${item('对家', '♠10', '上家')}</div>`;
+    after.after(div);
+    // 和页面一样也放一份到台呢里（手机上显示的是这一份）
+    const felt = document.querySelector('.felt');
+    const copy = div.cloneNode(true);
+    felt.prepend(copy);
+    const shown = [div, copy].find((e) => getComputedStyle(e).display !== 'none');
+    const r = shown.getBoundingClientRect();
+    const hit = [...document.querySelectorAll('.seat-panel, .play-zone')].some((el) => {
+      const b = el.getBoundingClientRect();
+      return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom;
+    });
+    return (top.scrollWidth - top.clientWidth) + (hit ? 1000 : 0);
+  });
+  await page.screenshot({ path: SHOTS + `${tag}-tribute.png` });
+  await page.evaluate(() => document.querySelectorAll('[data-test]').forEach((e) => e.remove()));
+  console.log(`  [${label}] 加上双下的贡牌信息后：顶部栏溢出 ${tributeOverflow % 1000}px，${tributeOverflow >= 1000 ? '挡住了座位 → 错误' : '没挡住座位'}`);
+  if (tributeOverflow > 0) console.log('  错误：贡牌信息放不下');
   const tooWide = !bar || bar.overflow > 0 || bar.tableWider > 0;
   console.log(`  [${label}] 下方栏溢出 ${bar?.overflow}px、牌桌比屏幕宽 ${bar?.tableWider}px${tooWide ? ' → 错误（都应为 0 或负数）' : ''}，同花顺提示 ${bar?.sf} 个花色，亮起 ${bar?.lit} 个`);
   console.log(`  [${label}] 记牌器：${bar?.counter}，顶部栏溢出 ${bar?.topOverflow}px`);

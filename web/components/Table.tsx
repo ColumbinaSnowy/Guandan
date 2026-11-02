@@ -18,6 +18,7 @@ import {
   unlockGroup,
   unlockSelected,
   SUITS,
+  BIG_JOKER,
   lockedIds,
   straightFlushOptions,
   type Arrangement,
@@ -343,7 +344,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
 
   return (
     <div class="table-screen" onPointerDown={() => menu && setMenu(null)}>
-      <TopBar view={view} onLeave={onLeave} />
+      <TopBar view={view} base={base} onLeave={onLeave} />
       {banner && <div class="banner">{banner}</div>}
 
       <div class="felt" ref={feltRef}>
@@ -370,6 +371,8 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
             shake={effect && SHAKES.has(effect.kind) && effect.seat === seatAt(pos).seat ? effect.kind : null}
           />
         ))}
+        {/* 手机（.compact）上顶部栏放不下，贡牌信息改到台呢左上角 */}
+        <TributeInfo view={view} base={base} />
         {overlay && <TransferAnimation overlay={overlay} view={view} size={smallH} />}
         {effect && <PlayEffect effect={effect} />}
       </div>
@@ -667,7 +670,7 @@ function loadArrangement(key: string): Arrangement {
   }
 }
 
-function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
+function TopBar({ view, base, onLeave }: { view: PlayerView; base: Seat; onLeave(): void }) {
   const level = view.round?.level ?? view.match.levels[0];
   const declarer = view.match.declarer;
   return (
@@ -684,6 +687,7 @@ function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
           {TEAM_NAMES[t]} 打 <b>{rankName(view.match.levels[t])}</b>
         </div>
       ))}
+      <TributeInfo view={view} base={base} />
       {view.counter && <Counter counter={view.counter} level={level} />}
       <div class="spacer" />
       <div class="room-chip round-no">第 {view.roundNo} 局</div>
@@ -692,6 +696,49 @@ function TopBar({ view, onLeave }: { view: PlayerView; onLeave(): void }) {
       <button class="btn small ghost" onClick={onLeave}>
         离开
       </button>
+    </div>
+  );
+}
+
+const RELATIVE_NAMES = ['我', '下家', '对家', '上家'];
+
+/**
+ * 本局的贡牌（左上角，所有人都能看到）：第一行进贡，第二行还贡；抗贡时写「抗贡」。
+ * 玩家看到的是相对位置（我、下家、对家、上家），观战的人看到名字。
+ */
+function TributeInfo({ view, base }: { view: PlayerView; base: Seat }) {
+  const round = view.round;
+  if (!round) return null;
+  if (round.antiTribute) {
+    return (
+      <div class="tribute-info">
+        <span class="tribute-info-title">贡牌</span>
+        <span>抗贡</span>
+      </div>
+    );
+  }
+  if (round.tributes.length === 0) return null;
+  const who = (seat: Seat) =>
+    view.you.seat === null ? view.seats[seat].name : RELATIVE_NAMES[(seat - base + 4) % 4];
+  const line = (label: string, list: readonly CardTransfer[]) =>
+    list.length > 0 && (
+      <div class="tribute-info-line">
+        <span class="tribute-info-title">{label}</span>
+        {list.map((t, i) => {
+          const red = t.card.rank === BIG_JOKER || t.card.suit === 'H' || t.card.suit === 'D';
+          return (
+            <span key={i} class="tribute-info-item" title={`${view.seats[t.from].name} ${label === '进贡' ? '贡给' : '还给'} ${view.seats[t.to].name}：${cardLabel(t.card)}`}>
+              <span class="tribute-info-name">{who(t.from)}</span>
+              <b class={red ? 'red' : ''}>{cardLabel(t.card)}</b>→<span class="tribute-info-name">{who(t.to)}</span>
+            </span>
+          );
+        })}
+      </div>
+    );
+  return (
+    <div class="tribute-info">
+      {line('进贡', round.tributes)}
+      {line('还贡', round.returned)}
     </div>
   );
 }

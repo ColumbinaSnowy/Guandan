@@ -433,6 +433,24 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .team-chip b { font-family: var(--font-index); font-size: 16px; }
 .team-chip.declarer { background: color-mix(in srgb, var(--team) 26%, rgba(0, 0, 0, 0.2)); }
 .room-chip { color: var(--parchment-soft); font-size: 13px; }
+/* 本局贡牌：第一行进贡、第二行还贡 */
+.tribute-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 10px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  line-height: 1.25;
+}
+.tribute-info-line { display: flex; align-items: baseline; gap: 8px; }
+.tribute-info-title { color: var(--parchment-soft); font-size: 11px; }
+.tribute-info-item { display: inline-flex; align-items: baseline; gap: 3px; }
+.tribute-info-name { max-width: 4.5em; overflow: hidden; text-overflow: ellipsis; }
+.tribute-info-item b { font-family: var(--font-index); font-size: 13px; color: var(--parchment); }
+.tribute-info-item b.red { color: #f08a7a; }
 /* 记牌器：一行，数字用牌面字体；出完了的压暗 */
 .counter {
   display: flex;
@@ -1321,6 +1339,21 @@ input, select { -webkit-user-select: text; user-select: text; font-size: max(16p
 .compact .round-no { display: none; }
 .compact .counter { gap: 6px; padding: 1px 6px; font-size: 11px; }
 .compact .counter-title { display: none; }
+/* 电脑上贡牌信息在顶部栏；手机上顶部栏放不下，改到台呢左上角 */
+.felt > .tribute-info { display: none; }
+.compact .topbar > .tribute-info { display: none; }
+.compact .felt > .tribute-info {
+  display: flex;
+  position: absolute;
+  top: 6px;
+  left: 14px;
+  z-index: 2;
+  padding: 2px 8px;
+  font-size: 11px;
+  background: rgba(0, 0, 0, 0.25);
+}
+.compact .tribute-info-title { font-size: 10px; }
+.compact .tribute-info-item b { font-size: 12px; }
 .compact .counter-item b { font-size: 13px; }
 .compact .banner { top: 30px; font-size: 12px; }
 .compact .felt { margin: 0 8px 2px; border-radius: 18px; }

@@ -286,7 +286,7 @@ export function Table({ view, receivedAt, banner, send, onLeave }: TableProps) {
   const onAuto = () => {
     const r = autoArrange(arrangement, hand, level);
     if (r.added.length === 0) {
-      toast('没有找到可以锁定的炸弹、同花顺或顺子');
+      toast('没有找到可以锁定的牌型（单张、对子不锁）');
       return;
     }
     saveArrangement(r.arrangement);

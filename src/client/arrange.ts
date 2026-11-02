@@ -2,7 +2,8 @@
  * 理牌（锁定组）：纯客户端本地状态，不发送给主机。
  * 这里只有纯函数，界面层负责保存 Arrangement 并在每局重新发牌时清空。
  */
-import { ACE, isWildcard, sortHand, cardValue, type Card } from '../cards';
+import { ACE, isWildcard, sortHand, cardValue, rankValue, type Card } from '../cards';
+import { planArrangement } from '../game/ai/plan';
 import { playableInterpretations } from '../compare';
 import { comparePlayCost } from '../game/bot';
 import { identify, type Pattern, type PatternType, type Substitution } from '../patterns';
@@ -68,7 +69,11 @@ function orderInGroup(pattern: Pattern, level: number): Card[] {
 
 function addGroup(arr: Arrangement, pattern: Pattern, level: number): { arrangement: Arrangement; group: LockGroup } {
   const used = new Set(arr.groups.map((g) => g.color));
-  const color = [...Array(GROUP_COLORS).keys()].find((c) => !used.has(c)) ?? arr.nextId % GROUP_COLORS;
+  // 颜色都用过时（组很多），至少和左边相邻的两组不同
+  const near = new Set(arr.groups.slice(-2).map((g) => g.color));
+  const color =
+    [...Array(GROUP_COLORS).keys()].find((c) => !used.has(c)) ??
+    [...Array(GROUP_COLORS).keys()].map((k) => (arr.nextId + k) % GROUP_COLORS).find((c) => !near.has(c))!;
   const group: LockGroup = {
     id: arr.nextId,
     cardIds: orderInGroup(pattern, level).map((c) => c.id),
@@ -150,8 +155,34 @@ export function reconcile(arr: Arrangement, hand: readonly Card[]): { arrangemen
   return { arrangement: keep.length === arr.groups.length ? arr : { ...arr, groups: keep }, dissolved };
 }
 
+/** 一键理牌时组的先后：炸弹类按大小在前，然后连牌，最后三带二、三张 */
+function groupOrder(p: Pattern, rules: RuleConfig): number {
+  switch (p.type) {
+    case 'jokerBomb':
+      return 100;
+    case 'bomb':
+      return p.cards.length > rules.straightFlushAboveBombSize ? 50 + p.cards.length : 40 + p.cards.length;
+    case 'straightFlush':
+      return 40 + rules.straightFlushAboveBombSize + 0.5;
+    case 'plate':
+      return 22;
+    case 'tube':
+      return 21;
+    case 'straight':
+      return 20;
+    case 'fullHouse':
+      return 11;
+    case 'triple':
+      return 10;
+    default:
+      return 0;
+  }
+}
+
 /**
- * 一键理牌：在未锁定的牌里依次找出天王炸、炸弹、同花顺、顺子并锁定（不动逢人配，玩家可以再手动调整）。
+ * 一键理牌：把没锁定的牌（逢人配除外）按「手数最少、同样手数时炸弹最多」拆开（planArrangement），
+ * 单张、对子以外的每一手都锁成一组：天王炸、炸弹、同花顺、钢板、三连对、顺子、三带二、三张。
+ * 逢人配不动，留给玩家自己决定配到哪里。
  */
 export function autoArrange(
   arr: Arrangement,
@@ -160,33 +191,17 @@ export function autoArrange(
   rules: RuleConfig = DEFAULT_RULES,
 ): { arrangement: Arrangement; added: LockGroup[] } {
   const locked = lockedIds(arr);
-  let free = hand.filter((c) => !locked.has(c.id) && !isWildcard(c, level, rules));
+  const free = hand.filter((c) => !locked.has(c.id) && !isWildcard(c, level, rules));
+  const plan = planArrangement(free, level, rules);
+  const keep = plan.patterns
+    .filter((p) => p.type !== 'single' && p.type !== 'pair')
+    .sort((a, b) => groupOrder(b, rules) - groupOrder(a, rules) || rankValue(b.rank, level) - rankValue(a.rank, level));
   let current = arr;
   const added: LockGroup[] = [];
-  const take = (pattern: Pattern) => {
+  for (const pattern of keep) {
     const r = addGroup(current, pattern, level);
     current = r.arrangement;
     added.push(r.group);
-    const used = new Set(pattern.cards.map((c) => c.id));
-    free = free.filter((c) => !used.has(c.id));
-  };
-
-  // 天王炸、炸弹：同点数的自然牌全部锁在一起
-  const jokers = free.filter((c) => c.rank >= 16);
-  if (jokers.length === 4) take(identify(jokers, level, rules)[0]);
-  const byRank = new Map<number, Card[]>();
-  for (const c of free) if (c.rank < 16) byRank.set(c.rank, [...(byRank.get(c.rank) ?? []), c]);
-  for (const cards of [...byRank.values()].sort((a, b) => cardValue(b[0], level) - cardValue(a[0], level))) {
-    if (cards.length >= 4) take(identify(cards, level, rules)[0]);
-  }
-
-  // 同花顺、顺子：每次取最大的一个，直到找不到
-  for (const type of ['straightFlush', 'straight'] as const) {
-    for (;;) {
-      const found = enumeratePlays(free, level, rules).find((p) => p.type === type);
-      if (!found) break;
-      take(found);
-    }
   }
   return { arrangement: current, added };
 }

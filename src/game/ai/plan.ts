@@ -273,3 +273,77 @@ export function structureCount(plan: HandPlan): number {
 export function structureScore(plan: HandPlan): number {
   return plan.patterns.reduce((n, p) => n + (p.type === 'straight' ? 1 : isStructure(p.type) ? 2 : 0), 0);
 }
+
+const BOMB_TYPES = new Set<PatternType>(['bomb', 'straightFlush', 'jokerBomb']);
+
+/**
+ * 一键理牌用的规划（机器人不用，机器人用 planHand）：
+ * 手数最少；手数相同时炸弹（含同花顺、天王炸）多的优先；再相同时单张少的优先。
+ * 和 planHand 的区别是可以同时组两个同花顺，并且按炸弹个数挑方案。
+ */
+export function planArrangement(hand: readonly Card[], level: number, rules: RuleConfig = DEFAULT_RULES): HandPlan {
+  const wildCards = hand.filter((c) => isWildcard(c, level, rules));
+  const naturals = hand.filter((c) => !wildCards.includes(c));
+  const counts = new Array<number>(BIG_JOKER + 1).fill(0);
+  for (const c of naturals) counts[c.rank]++;
+  const fixed: Spec[] = [];
+  if (counts[SMALL_JOKER] === 2 && counts[BIG_JOKER] === 2) {
+    fixed.push({ type: 'jokerBomb', ranks: [SMALL_JOKER, SMALL_JOKER, BIG_JOKER, BIG_JOKER], wilds: 0 });
+    counts[SMALL_JOKER] = counts[BIG_JOKER] = 0;
+  }
+
+  // 同花顺的组合：不用、用一个、用两个（牌和逢人配都够才行）
+  const options = straightFlushOptions(naturals, wildCards.length, rules);
+  const bySuitRank = new Map<string, number>();
+  for (const c of naturals) bySuitRank.set(`${c.suit}${c.rank}`, (bySuitRank.get(`${c.suit}${c.rank}`) ?? 0) + 1);
+  const feasible = (set: readonly Spec[]) => {
+    const left = new Map(bySuitRank);
+    let w = wildCards.length;
+    for (const sf of set) {
+      w -= sf.wilds;
+      for (const r of sf.ranks) {
+        const k = `${sf.suit}${r}`;
+        const n = left.get(k) ?? 0;
+        if (n <= 0) return false;
+        left.set(k, n - 1);
+      }
+    }
+    return w >= 0;
+  };
+  const sets: Spec[][] = [[]];
+  options.forEach((a, i) => {
+    sets.push([a]);
+    if (options.length <= 16) for (const b of options.slice(i + 1)) if (feasible([a, b])) sets.push([a, b]);
+  });
+
+  const seqs = sequenceSpecs(rules.aceLowInSequences);
+  const memo = new Map<string, SearchResult>();
+  let best: { hands: number; bombs: number; singles: number; specs: Spec[] } | null = null;
+  for (const set of sets) {
+    const c = counts.slice();
+    let w = wildCards.length;
+    const specs = [...fixed, ...set];
+    for (const sf of set) {
+      for (const r of sf.ranks) c[r]--;
+      w -= sf.wilds;
+    }
+    for (let r = 2; r <= ACE; r++) {
+      if (c[r] >= 4) {
+        specs.push({ type: 'bomb', ranks: Array<number>(c[r]).fill(r), wilds: 0 });
+        c[r] = 0;
+      }
+    }
+    const res = search(c, w, 0, seqs, level, memo);
+    const all = [...specs, ...res.specs];
+    const cand = { hands: all.length, bombs: all.filter((s) => BOMB_TYPES.has(s.type)).length, singles: res.singles, specs: all };
+    if (
+      !best ||
+      cand.hands < best.hands ||
+      (cand.hands === best.hands && (cand.bombs > best.bombs || (cand.bombs === best.bombs && cand.singles < best.singles)))
+    ) {
+      best = cand;
+    }
+  }
+  const patterns = materialize(best!.specs, naturals, wildCards, level, rules);
+  return { patterns, hands: patterns.length };
+}

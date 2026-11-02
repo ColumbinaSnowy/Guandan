@@ -203,13 +203,33 @@ describe('手牌显示和选择', () => {
 });
 
 describe('一键理牌', () => {
-  it('锁定炸弹、同花顺和顺子，不动逢人配', () => {
+  it('锁定炸弹、同花顺和顺子，单张不锁，不动逢人配', () => {
     const hand = parseCards('♠9 ♣9 ♦9 ♥9 ♥3 ♥4 ♥5 ♥6 ♥7 ♣J ♦Q ♠K ♣A ♦10 ♥2 ♠3');
     const r = autoArrange(EMPTY_ARRANGEMENT, hand, L);
     const kinds = r.added.map((g) => `${g.type}:${g.rank}`);
-    expect(kinds).toEqual(['bomb:9', 'straightFlush:7', 'straight:14']);
+    // 炸弹类按大小排：同花顺比 4 张炸弹大
+    expect(kinds).toEqual(['straightFlush:7', 'bomb:9', 'straight:14']);
     const wild = hand.find((c) => cardLabel(c) === '♥2')!;
     expect(r.arrangement.groups.some((g) => g.cardIds.includes(wild.id))).toBe(false);
+  });
+
+  it('除单张、对子以外的牌型都锁定：钢板、三连对、三带二', () => {
+    const hand = parseCards('♠5 ♣5 ♦5 ♠6 ♣6 ♦6 ♠8 ♣8 ♠9 ♣9 ♠10 ♣10 ♠Q ♣Q ♦Q ♠K ♣K ♠3');
+    const r = autoArrange(EMPTY_ARRANGEMENT, hand, L);
+    expect(r.added.map((g) => `${g.type}:${g.rank}`)).toEqual(['plate:6', 'tube:10', 'fullHouse:12']);
+  });
+
+  it('手数一样时多留炸弹：同花顺不拆成顺子', () => {
+    // ♠34567 + ♣8：组同花顺或组顺子 45678 都是 2 手，留同花顺
+    const hand = parseCards('♠3 ♠4 ♠5 ♠6 ♠7 ♣8');
+    const r = autoArrange(EMPTY_ARRANGEMENT, hand, L);
+    expect(r.added.map((g) => `${g.type}:${g.rank}`)).toEqual(['straightFlush:7']);
+  });
+
+  it('可以同时理出两个同花顺', () => {
+    const hand = parseCards('♠3 ♠4 ♠5 ♠6 ♠7 ♣9 ♣10 ♣J ♣Q ♣K');
+    const r = autoArrange(EMPTY_ARRANGEMENT, hand, L);
+    expect(r.added.map((g) => `${g.type}:${g.rank}`).sort()).toEqual(['straightFlush:13', 'straightFlush:7']);
   });
 
   it('已经锁定的牌不会被重新理', () => {

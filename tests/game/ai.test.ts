@@ -121,6 +121,21 @@ describe('什么时候过牌', () => {
   // 炸了之后还剩 4 手，不满足「炸了能很快出完」
   const jBomb = '♠J ♣J ♦J ♥J ♠3 ♣5 ♦7 ♠9';
 
+  // 用户实战里遇到的：有 3333、999、AA 时，三带二带了一对 3，把炸弹拆了
+  it.each(['easy', 'normal', 'hard'] as const)('三带二不从炸弹里拆对子带（%s）', (difficulty) => {
+    const hand = '♠3 ♣3 ♦3 ♥3 ♠9 ♣9 ♦9 ♠A ♣A 大王';
+    const r = decide(view({ hand, table: { seat: 1, cards: '♠7 ♣7 ♦7 ♠4 ♣4' }, counts: [10, 6, 20, 6] }), difficulty);
+    expect(r.what).toBe(sorted('♠9 ♣9 ♦9 ♠A ♣A'));
+  });
+
+  it.each(['easy', 'normal', 'hard'] as const)('三带二只有拆炸弹才能组成时，不拆着出，要压就直接炸（%s）', (difficulty) => {
+    const hand = '♠3 ♣3 ♦3 ♥3 ♠9 ♣9 ♦9 ♠K';
+    for (const opp of [20, 5]) {
+      const r = decide(view({ hand, table: { seat: 1, cards: '♠7 ♣7 ♦7 ♠4 ♣4' }, counts: [8, opp, 20, opp] }), difficulty);
+      expect(['pass', sorted('♠3 ♣3 ♦3 ♥3')]).toContain(r.what);
+    }
+  });
+
   it('只有拆散炸弹才能压时过牌', () => {
     const r = decide(view({ hand: jBomb, table: { seat: 1, cards: '♠10' } }));
     expect(r.what).toBe('pass');

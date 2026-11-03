@@ -17,6 +17,18 @@ describe('在手牌里找能压过桌面的出法', () => {
     expect(hasBeatingPlay(parseCards('♠A ♠K'), best('♠2', 2), 2)).toBe(false);
   });
 
+  it('三带二不从炸弹里拆牌带', () => {
+    const fh = (hand: string) =>
+      findBeatingPlays(parseCards(hand), best('♠7 ♣7 ♦7 ♠4 ♣4', 2), 2)
+        .filter((p) => p.type === 'fullHouse' && p.rank === 9)
+        .map((p) => p.cards.map((c) => c.rank).sort((a, b) => a - b).join(','));
+    expect(fh('♠3 ♣3 ♦3 ♥3 ♠9 ♣9 ♦9 ♠A ♣A 大王')).toEqual(['9,9,9,14,14']);
+    // 四个王也是炸弹，不拆王对子带
+    expect(fh('小王 小王 大王 大王 ♠9 ♣9 ♦9 ♠A ♣A')).toEqual(['9,9,9,14,14']);
+    // 只有炸弹里的对子可以带：不列出来（要压就直接炸）
+    expect(fh('♠3 ♣3 ♦3 ♥3 ♠9 ♣9 ♦9 ♠K')).toEqual([]);
+  });
+
   it('会用逢人配凑对子', () => {
     const plays = findBeatingPlays(parseCards('♥2 ♠K ♠3'), best('♠Q ♣Q', 2), 2);
     expect(shapes(plays)).toEqual(['pair:13']);

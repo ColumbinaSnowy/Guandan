@@ -105,7 +105,7 @@ fn wild_count(p: &Pattern, level: i32, rules: &RuleConfig) -> usize {
     p.cards.iter().filter(|c| is_wildcard(c, level, rules)).count()
 }
 
-/// 每种「牌型 + 大小 + 张数」只给一种出法（尽量少用逢人配），强的在前
+/// 每种「牌型 + 大小 + 张数」只给一种出法（三带二不拆炸弹，尽量少用逢人配），强的在前
 pub fn enumerate_plays(hand: &[Card], level: i32, rules: &RuleConfig) -> Vec<Pattern> {
     let h = Hand::new(hand, level, rules);
     let mut candidates: Vec<Vec<Card>> = Vec::with_capacity(512);
@@ -183,11 +183,25 @@ pub fn enumerate_plays(hand: &[Card], level: i32, rules: &RuleConfig) -> Vec<Pat
         push(h.fill(&reqs, None));
     }
 
+    // 三带二不拆炸弹（用户要求）：例如有 3333、999、AA 时出 999AA，不出 99933；
+    // 只有 3333、999、K 时也不出 99933：反正要用掉这几张 3，直接炸更稳，剩下的牌也更好。
+    // 拆炸弹指用了 4 张及以上同点数里的一部分，或四个王里的一部分
+    let joker_bomb = h.own_len(SMALL_JOKER) == 2 && h.own_len(BIG_JOKER) == 2;
+    let splits_bomb = |p: &Pattern| -> bool {
+        p.ty == PatternType::FullHouse
+            && p.cards.iter().any(|c| {
+                !is_wildcard(c, level, rules) && if c.rank >= SMALL_JOKER { joker_bomb } else { h.own_len(c.rank) >= 4 }
+            })
+    };
+
     // 按 (牌型, 大小, 张数) 去重：保留第一次出现的位置，逢人配更少的替换进来
     let mut best: Vec<Pattern> = Vec::with_capacity(128);
     let mut index: std::collections::HashMap<(PatternType, i32, usize), usize> = std::collections::HashMap::with_capacity(128);
     for set in &candidates {
         for p in identify(set, level, rules) {
+            if splits_bomb(&p) {
+                continue;
+            }
             let key = (p.ty, p.rank, p.length);
             match index.get(&key) {
                 None => {

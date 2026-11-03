@@ -23,7 +23,7 @@ function sequences(len: number, rules: RuleConfig): number[][] {
 }
 
 /**
- * 列出一手牌里能出的所有牌型，每种「牌型 + 大小 + 张数」只给一种出法（尽量少用逢人配），强的在前。
+ * 列出一手牌里能出的所有牌型，每种「牌型 + 大小 + 张数」只给一种出法（三带二尽量不拆炸弹，尽量少用逢人配），强的在前。
  * 用来做提示、判断能不能管上，以及托管 / 机器人。
  */
 export function enumeratePlays(hand: readonly Card[], level: number, rules: RuleConfig = DEFAULT_RULES): Pattern[] {
@@ -104,9 +104,17 @@ export function enumeratePlays(hand: readonly Card[], level: number, rules: Rule
   for (const ranks of sequences(2, rules)) push(fill(ranks.map((r) => [r, 3] as const)));
 
   const wildCount = (p: Pattern) => p.cards.filter((c) => isWildcard(c, level, rules)).length;
+  // 三带二不拆炸弹（用户要求）：例如有 3333、999、AA 时出 999AA，不出 99933；
+  // 只有 3333、999、K 时也不出 99933：反正要用掉这几张 3，直接炸更稳，剩下的牌也更好。
+  // 拆炸弹指用了 4 张及以上同点数里的一部分，或四个王里的一部分
+  const jokerBomb = own(SMALL_JOKER).length === 2 && own(BIG_JOKER).length === 2;
+  const splitsBomb = (p: Pattern) =>
+    p.type === 'fullHouse' &&
+    p.cards.some((c) => !isWildcard(c, level, rules) && (c.rank >= SMALL_JOKER ? jokerBomb : own(c.rank).length >= 4));
   const best = new Map<string, Pattern>();
   for (const set of candidates) {
     for (const p of identify(set, level, rules)) {
+      if (splitsBomb(p)) continue;
       const key = `${p.type}:${p.rank}:${p.length}`;
       const prev = best.get(key);
       if (!prev || wildCount(p) < wildCount(prev)) best.set(key, p);

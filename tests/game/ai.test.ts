@@ -246,6 +246,19 @@ describe('自己先出时出什么', () => {
     expect(decide(view({ hand: '♠3 ♠8 ♣8 ♠10 ♣J ♦Q ♠K ♦A ♥A' })).what).toBe('♠3');
   });
 
+  // 用户实战里遇到的：剩顺子、明大的对子、大王，先出顺子被上家（剩 5 张）压住放跑
+  it.each(['normal', 'hard'] as const)('除了压不住的牌只剩一手：先出压不住的，最后出那一手（%s）', (difficulty) => {
+    const hand = '♠3 ♣4 ♦5 ♠6 ♣7 大王 大王';
+    const r = decide(view({ hand, counts: [7, 1, 20, 5] }), difficulty);
+    expect(r.what).toBe('大王 大王');
+    expect(r.reason).toContain('压不住');
+    // 关掉开关时困难机器人会先出顺子（对比测试用）
+    if (difficulty === 'hard') {
+      const off = decide(view({ hand, counts: [7, 1, 20, 5] }), 'hard', { ...HARD_BOT_PARAMS, sureFinish: 0 });
+      expect(off.what).toBe(sorted('♠3 ♣4 ♦5 ♠6 ♣7'));
+    }
+  });
+
   it('对手只剩 1 张时不出单张', () => {
     expect(decide(view({ hand: '♠3 ♠9 ♣9 ♦K ♣K' })).what).toBe('♠3');
     expect(decide(view({ hand: '♠3 ♠9 ♣9 ♦K ♣K', counts: [5, 1, 20, 20] })).what).toBe(sorted('♠9 ♣9'));

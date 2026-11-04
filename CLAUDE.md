@@ -73,7 +73,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | 命令 | 作用 |
 | --- | --- |
 | `npm run dev` | 本地开发：网页和游戏服务器都在 http://localhost:5173（WebSocket 是 /ws/） |
-| `npm test` | 运行全部单元测试（目前 274 个，全部通过） |
+| `npm test` | 运行全部单元测试（目前 276 个，全部通过） |
 | `npm run typecheck` | 分别检查引擎（tsconfig.json）、界面（tsconfig.web.json）、服务器（tsconfig.server.json） |
 | `npm run simulate` | 机器人对打多局，看胜率和各难度表现 |
 | `npm run build` | 网页构建到 dist/ |
@@ -215,6 +215,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 - 三个难度：简单、普通、困难。
 - 一般不压队友的牌。例外：为了不让下家出牌时，会压。
 - **三带二不拆炸弹（用户要求）：** 三带二不用从炸弹（4 张及以上同点数、四个王）里拆出来的对子或三张。例如有 3333、999、AA 时出 999AA；只有 3333、999、K 时不出 99933，要压就直接炸（反正要用掉这几张 3，炸更稳，剩下的牌也更好）。做在 `src/search.ts` 的 `enumeratePlays` 里，所以提示也一样；玩家自己选牌照样可以这样出。
+- **必走（用户指出的）：** 先出时，除了别人压不住的牌最多只剩一手，就先出压不住的，最后出那一手（例如剩 23456、明大的 QQ、大王：先 QQ、再大王、最后顺子）。普通、困难都有；困难靠记牌判断压不住。复式对比：困难加上这条对原来的困难每局多升约 0.023 级（8,000 副，±0.004）。参数里的 `sureFinish` 只是对比测试用的开关，不进化。
 - 普通、困难的阈值和权重在 `BotParams`（`src/game/ai/strategy.ts`）。参数进化调的就是这些；进化出来的参数要和用户确认后才接到线上。
   - 普通：`DEFAULT_BOT_PARAMS`，原来写死的数。
   - 困难：`HARD_BOT_PARAMS`，2026-10-30 参数进化的结果（`training/evolve/results/hard-r2.json`，用户同意后上线）。复式验证：对普通每局多升约 0.37 级；之前困难反而比普通弱。

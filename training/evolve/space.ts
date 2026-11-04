@@ -4,7 +4,8 @@
  */
 import { DEFAULT_BOT_PARAMS, type BotParams } from '../../src/game/ai/strategy';
 
-export type ParamKey = keyof BotParams;
+/** sureFinish 只是对比测试用的开关，不进化 */
+export type ParamKey = Exclude<keyof BotParams, 'sureFinish'>;
 
 /** 每个参数的取值范围（原来写死的默认值都在范围内） */
 export const BOUNDS: Record<ParamKey, readonly [number, number]> = {

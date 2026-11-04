@@ -63,6 +63,11 @@ export interface BotParams {
   readonly leadLoosePenalty: number;
   /** 先出时打分：对手都没接过这种牌型的减几分 */
   readonly leadBlockedBonus: number;
+  /**
+   * 先出「必走」：除了别人压不住的牌最多只剩一手时，先出压不住的。不写就是开；写 0 关掉，只用来对比测试。
+   * 不在参数进化的参数里，Rust 版一直开着。
+   */
+  readonly sureFinish?: number;
 }
 
 export const DEFAULT_BOT_PARAMS: BotParams = {
@@ -265,6 +270,16 @@ class Thinker {
     const { level, rules, counts } = this.view;
     const groups = [...this.plan.patterns];
     if (groups.length === 1) return this.play(groups[0], '最后一手，出完');
+
+    // 必走（用户指出的）：除了别人压不住的牌，最多只剩一手，就先出压不住的，最后出那一手。
+    // 例如剩 23456、明大的一对 Q、大王：先出 QQ，再出大王，最后出顺子；先出顺子会被对手压住放跑他
+    if (this.k.sureFinish !== 0) {
+      const plain = groups.filter((g) => !isBomb(g));
+      const sure = plain.filter((g) => this.unbeatable(g)).sort((a, b) => comparePlayCost(a, b, level, rules));
+      if (sure.length > 0 && plain.length - sure.length <= 1) {
+        return this.play(sure[0], '除了压不住的牌只剩一手：先出压不住的，最后出那一手');
+      }
+    }
 
     // 最后几手：先出别人压不住的（拿回出牌权再出下一手）；没有的话下面的默认逻辑会先出小的、最后留一手最大的
     if (groups.length <= this.k.sureLeadHands) {

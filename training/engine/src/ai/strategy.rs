@@ -426,6 +426,17 @@ impl<'a> Thinker<'a> {
             return play(groups[0], "最后一手，出完");
         }
 
+        // 必走（用户指出的）：除了别人压不住的牌，最多只剩一手，就先出压不住的，最后出那一手。
+        // 例如剩 23456、明大的一对 Q、大王：先出 QQ，再出大王，最后出顺子
+        {
+            let plain: Vec<&Pattern> = groups.iter().copied().filter(|g| !is_bomb(g)).collect();
+            let mut sure: Vec<&Pattern> = plain.iter().copied().filter(|g| self.unbeatable(g)).collect();
+            sure.sort_by(cost);
+            if !sure.is_empty() && plain.len() - sure.len() <= 1 {
+                return play(sure[0], "除了压不住的牌只剩一手：先出压不住的，最后出那一手");
+            }
+        }
+
         if (groups.len() as f64) <= self.k.sure_lead_hands {
             let mut sure: Vec<&Pattern> = groups.iter().copied().filter(|g| !is_bomb(g) && self.unbeatable(g)).collect();
             sure.sort_by(cost);

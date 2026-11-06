@@ -13,8 +13,17 @@ import { canBeat } from './compare';
 import { identify, sortPatterns, type Pattern } from './patterns';
 import { DEFAULT_RULES, type RuleConfig } from './rules';
 
-/** 所有长度为 len 的连续点数组合（A 当 1 时用 14 表示） */
+const sequenceCache = new Map<string, number[][]>();
+
+/** 所有长度为 len 的连续点数组合（A 当 1 时用 14 表示）；结果固定，算一次就记下来 */
 function sequences(len: number, rules: RuleConfig): number[][] {
+  const key = `${len}:${rules.aceLowInSequences}`;
+  let out = sequenceCache.get(key);
+  if (!out) sequenceCache.set(key, (out = buildSequences(len, rules)));
+  return out;
+}
+
+function buildSequences(len: number, rules: RuleConfig): number[][] {
   const out: number[][] = [];
   for (let start = rules.aceLowInSequences ? 1 : 2; start + len - 1 <= ACE; start++) {
     out.push(Array.from({ length: len }, (_, i) => (start + i === 1 ? ACE : start + i)));
@@ -27,6 +36,24 @@ function sequences(len: number, rules: RuleConfig): number[][] {
  * 用来做提示、判断能不能管上，以及托管 / 机器人。
  */
 export function enumeratePlays(hand: readonly Card[], level: number, rules: RuleConfig = DEFAULT_RULES): Pattern[] {
+  // 机器人推演时同一手牌会被问很多遍（比如过牌后下一轮手牌没变）：按「牌的顺序 + 级牌」记下结果。
+  // 结果只和手牌（含顺序）、级牌、规则有关；返回副本，调用方改了也不影响缓存
+  let byRules = playCache.get(rules);
+  if (!byRules) playCache.set(rules, (byRules = new Map()));
+  // 键里带上花色和点数：手写的牌（测试、界面）编号不一定唯一
+  const key = `${level}:${hand.map((c) => `${c.id}${c.suit}${c.rank}`).join(',')}`;
+  let plays = byRules.get(key);
+  if (!plays) {
+    if (byRules.size >= PLAY_CACHE_SIZE) byRules.clear();
+    byRules.set(key, (plays = computePlays(hand, level, rules)));
+  }
+  return [...plays];
+}
+
+const PLAY_CACHE_SIZE = 5000;
+const playCache = new WeakMap<RuleConfig, Map<string, readonly Pattern[]>>();
+
+function computePlays(hand: readonly Card[], level: number, rules: RuleConfig): Pattern[] {
   const wilds = hand.filter((c) => isWildcard(c, level, rules));
   const byRank = new Map<number, Card[]>();
   for (const c of hand) {

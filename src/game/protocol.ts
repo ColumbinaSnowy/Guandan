@@ -3,7 +3,7 @@ import type { CardCounter } from '../client/hints';
 import type { PatternType } from '../patterns';
 import type { MatchState, RoundSettlement } from '../round';
 import type { CardTransfer } from '../tribute';
-import type { Difficulty } from './ai/strategy';
+import { DIFFICULTIES, type Difficulty } from './ai/strategy';
 import { isAvatar, type AvatarId } from './avatars';
 import type { HistoryEntry, RoundState, SeatAction, TablePlay } from './flow';
 
@@ -143,7 +143,6 @@ const PATTERN_TYPES: readonly PatternType[] = [
   'single', 'pair', 'triple', 'fullHouse', 'straight', 'tube', 'plate', 'bomb', 'straightFlush', 'jokerBomb',
 ];
 
-const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard'];
 
 const isSeat = (v: unknown): v is Seat => v === 0 || v === 1 || v === 2 || v === 3;
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);

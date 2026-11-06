@@ -9,10 +9,13 @@ import { createRound, passTurn, payTribute, playCards, returnTribute, type Round
 import { botViewOf } from '../../src/game/ai/view';
 import { decideMove, decideReturn, decideTribute, type BotParams, type Difficulty } from '../../src/game/ai/strategy';
 import { BLOCK_NEXT_AT, nextActiveSeat } from '../../src/game/bot';
+import { lookaheadDecision, type LookaheadOptions } from '../../src/game/ai/lookahead';
 
 export interface Policy {
   readonly difficulty: Difficulty;
   readonly params?: BotParams;
+  /** 困难 + 出牌前推演 */
+  readonly lookahead?: LookaheadOptions;
 }
 
 /** 一局的开局条件，完全由种子决定 */
@@ -73,7 +76,7 @@ export function playRound(setup: Setup, policyOf: (seat: Seat) => Policy): Round
       const seat = round.turn;
       const policy = policyOf(seat);
       const view = botViewOf(round, seat, rules);
-      let move = decideMove(view, policy.difficulty, policy.params).move;
+      let move = (policy.lookahead ? lookaheadDecision(view, policy.lookahead) : decideMove(view, policy.difficulty, policy.params)).move;
       if (round.table && round.table.seat === partnerOf(seat)) {
         partnerChances[seat]++;
         if (move.t === 'play') {

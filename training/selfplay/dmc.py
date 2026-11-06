@@ -45,6 +45,9 @@ ROOT = HERE.parents[1]
 RUNS = ROOT / "training" / "runs"
 S, A = g.STATE_DIM, g.ACTION_DIM
 TRAIN_BASE = 20_000_000  # 和模仿学习用的牌错开
+# 训练中挑最好模型用的复式牌，和最后的正式评估（EVAL_BASE 起）分开：
+# 用同一批牌挑模型再评估会偏乐观（d2 挑出来时 1000 副 -0.028，正式 2000 副只有 -0.075）
+SELECT_BASE = EVAL_BASE + 100_000_000
 
 BOTS = {"normal": NORMAL, "hard": OLD}
 
@@ -424,6 +427,9 @@ def train(args) -> None:
     t = Trainer(args, log, device)
     if args.resume and ckpt.exists():
         t.load(ckpt)
+        if t.state.get("select_base") != SELECT_BASE:
+            # 以前的「最好」是在别的牌上评的，不能比
+            t.state["best"] = None
         log(f"从检查点继续：已经练了 {t.state['seconds'] / 3600:.1f} 小时，{t.state['games']:,} 局，{t.state['decisions']:,} 个决策")
     log(f"起点 {args.init}；{args.threads} 线程，每批 {args.games} 局；显存上限 {args.gpu_mem} GB；"
         f"预热 {args.warmup_minutes} 分钟；探索 {args.eps:.0%}；以 m2 为底子（beta {args.beta}→{args.beta_end}，"
@@ -432,7 +438,7 @@ def train(args) -> None:
     def evaluate_now(tag: str):
         warm = t.state["seconds"] < args.warmup_minutes * 60
         models = {"cur": t.m2 if warm else t.actor, "m2": t.m2}
-        rows = duplicate_rows(models, QUICK_ROWS, args.eval_pairs, EVAL_BASE, args.threads, 250, guard, device, t.pol)
+        rows = duplicate_rows(models, QUICK_ROWS, args.eval_pairs, SELECT_BASE, args.threads, 250, guard, device, t.pol)
         main = rows[0]["score"]
         best = t.state["best"]
         is_best = best is None or main > best
@@ -446,9 +452,10 @@ def train(args) -> None:
             + ("  ★" if is_best else ""))
         return rows
 
-    if not args.resume:
+    t.state["select_base"] = SELECT_BASE
+    if not args.resume or t.state["best"] is None:
         # 起点 m2 本身的水平，作为对照
-        evaluate_now("起点 m2")
+        evaluate_now("起点" + ("（接着练）" if args.resume else " m2"))
     budget = args.hours * 3600
     started_wall = time.time()
 

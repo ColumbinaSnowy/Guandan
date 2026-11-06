@@ -2,8 +2,9 @@ import { SEATS, cardLabel, deal, partnerOf, rankName, sortHand, type Rng, type S
 import { countOutside } from '../client/hints';
 import { DEFAULT_RULES, type RuleConfig } from '../rules';
 import { currentLevel, newMatch, settleRound, type MatchState, type RoundSettlement } from '../round';
-import { decideMove, decideReturn, decideTribute, type Difficulty } from './ai/strategy';
-import { botViewOf } from './ai/view';
+import { decideBot } from './ai/lookahead';
+import { decideReturn, decideTribute, type Difficulty } from './ai/strategy';
+import { botViewOf, type BotView } from './ai/view';
 import type { AvatarId } from './avatars';
 import { easyDecision, smallestSingle, type BotDecision } from './bot';
 import { PLACE_NAMES, describePattern } from './describe';
@@ -27,6 +28,14 @@ export interface BotStep {
   readonly seat: Seat;
   readonly name: string;
   readonly reason: string;
+}
+
+/** 轮到大师机器人出牌：网络层拿 view 去别的线程推演；round 用来核对想好时局面有没有变 */
+export interface BotTurn {
+  readonly round: RoundState;
+  readonly seat: Seat;
+  readonly view: BotView;
+  readonly difficulty: Difficulty;
 }
 
 /** 主机保存的全部房间状态，可以直接 JSON 序列化（房主刷新页面后据此恢复） */
@@ -315,8 +324,10 @@ export class HostRoom {
    * 如果现在该机器人行动，就让它走一步，返回它做了什么和理由；不该机器人行动时返回 null。
    * 网络层用定时器反复调用，测试里可以直接循环。
    */
-  botStep(): BotStep | null {
+  botStep(decided?: { readonly turn: BotTurn; readonly decision: BotDecision }): BotStep | null {
     const round = this.data.round;
+    // 服务器在别的线程里替大师想好的一步：局面没变才用，变了就不走（网络层会重新安排）
+    if (decided && (decided.turn.round !== round || !this.isBot(decided.turn.seat) || this.difficultyOf(decided.turn.seat) !== 'master')) return null;
     if (this.data.phase !== 'playing' || !round) return null;
     const view = { level: round.level, rules: this.rules };
     if (round.phase === 'tributing') {
@@ -336,7 +347,7 @@ export class HostRoom {
     const seat = round.turn;
     if (round.phase !== 'playing' || !this.isBot(seat)) return null;
     const botView = botViewOf(round, seat, this.rules);
-    let decision: BotDecision = decideMove(botView, this.difficultyOf(seat));
+    let decision: BotDecision = decided?.decision ?? decideBot(botView, this.difficultyOf(seat));
     try {
       this.act(seat, decision.move);
     } catch (e) {
@@ -345,6 +356,18 @@ export class HostRoom {
       this.act(seat, decision.move);
     }
     return { seat, name: this.seatName(seat), reason: decision.reason };
+  }
+
+  /**
+   * 现在该大师机器人出牌时，返回它能看到的信息，网络层可以拿去别的线程推演，想好后传给 botStep。
+   * 其他情况（不是大师、进贡还贡、不该机器人）返回 null，照常调用 botStep。
+   */
+  botTurn(): BotTurn | null {
+    const round = this.data.round;
+    if (this.data.phase !== 'playing' || !round || round.phase !== 'playing') return null;
+    const seat = round.turn;
+    if (!this.isBot(seat) || this.difficultyOf(seat) !== 'master') return null;
+    return { round, seat, view: botViewOf(round, seat, this.rules), difficulty: 'master' };
   }
 
   /**

@@ -1,4 +1,4 @@
-import { GameError, HostRoom, type ClientMessage, type HostMessage } from '../src/game';
+import { GameError, HostRoom, decideMove, type BotDecision, type BotView, type ClientMessage, type HostMessage } from '../src/game';
 
 /** 一个玩家的连接（WebSocket 的一层薄包装，测试里可以换成假的） */
 export interface Conn {
@@ -23,6 +23,11 @@ export interface ManagerOptions {
   /** 最多同时有多少个房间 */
   maxRooms?: number;
   log?: (line: string) => void;
+  /**
+   * 大师机器人的推演放到别的线程（正式服务器用 worker，见 thinker.ts），deadline 是 Date.now() 毫秒，到时就得给结果。
+   * 不传就在本线程直接算（开发和测试）。
+   */
+  think?: (view: BotView, deadline: number) => Promise<BotDecision>;
 }
 
 type Handshake = Extract<ClientMessage, { t: 'hello' | 'create' }>;
@@ -36,10 +41,16 @@ interface Entry {
   botDelayMs: number | null;
   /** 最后一个人离开的时间；有人连着时为 null */
   emptySince: number | null;
+  /** 大师机器人正在别的线程里想（这期间不再安排机器人） */
+  thinking: boolean;
 }
 
 const thinkingTime = () => 800 + Math.random() * 1200;
 const SAVE_DELAY_MS = 1000;
+/** 大师推演至少给这么久（测试时机器人间隔很短也照样能想） */
+const MIN_THINK_MS = 300;
+/** 难的局面可以比平常的「思考」多想这么久（想得太短会退回困难的打法） */
+const EXTRA_THINK_MS = 1500;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -148,7 +159,7 @@ export class RoomManager {
   }
 
   private entry(room: HostRoom, botDelayMs: number | null): Entry {
-    return { room, conns: new Map(), botTimer: undefined, saveTimer: undefined, botDelayMs, emptySince: null };
+    return { room, conns: new Map(), botTimer: undefined, saveTimer: undefined, botDelayMs, emptySince: null, thinking: false };
   }
 
   private newCode(): string {
@@ -183,16 +194,37 @@ export class RoomManager {
 
   // 机器人：每次状态变化后，如果轮到机器人就延迟一会儿走一步
   private scheduleBots(entry: Entry): void {
-    if (entry.botTimer !== undefined) return;
+    if (entry.botTimer !== undefined || entry.thinking) return;
+    const delay = entry.botDelayMs ?? thinkingTime();
+    // 大师：等待的同时就在别的线程里推演，等待时间到了、想好了就出（推演时间算在「思考」里）
+    const turn = this.options.think ? entry.room.botTurn() : null;
+    const pending = turn
+      ? this.options.think!(turn.view, Date.now() + Math.max(delay, MIN_THINK_MS) + EXTRA_THINK_MS).catch((e: unknown) => {
+          this.log(`房间 ${entry.room.code} 推演出错：${errorText(e)}`);
+          return null;
+        })
+      : null;
+    if (pending) entry.thinking = true;
     entry.botTimer = setTimeout(() => {
       entry.botTimer = undefined;
-      if (!this.rooms.has(entry.room.code)) return;
-      try {
-        if (entry.room.botStep()) this.changed(entry);
-      } catch (e) {
-        this.log(`房间 ${entry.room.code} 机器人出错：${errorText(e)}`);
-      }
-    }, entry.botDelayMs ?? thinkingTime());
+      if (!pending) return this.runBot(entry);
+      void pending.then((decision) => {
+        entry.thinking = false;
+        // 推演失败就按困难出（botStep 不带结果时在本线程算，大师会推演，这里改成直接用困难的打法）
+        this.runBot(entry, decision ? { turn: turn!, decision } : { turn: turn!, decision: decideMove(turn!.view, 'hard') });
+      });
+    }, delay);
+  }
+
+  private runBot(entry: Entry, decided?: Parameters<HostRoom['botStep']>[0]): void {
+    if (!this.rooms.has(entry.room.code)) return;
+    try {
+      if (entry.room.botStep(decided)) this.changed(entry);
+      // 想的时候局面变了（比如有人离开、重新开局）：这一步作废，重新安排
+      else if (decided) this.scheduleBots(entry);
+    } catch (e) {
+      this.log(`房间 ${entry.room.code} 机器人出错：${errorText(e)}`);
+    }
   }
 
   private dispose(entry: Entry): void {

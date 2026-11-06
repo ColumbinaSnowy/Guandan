@@ -11,9 +11,12 @@ import { buildMemory, couldBeBeaten, couldBeBombOf, couldBeOverBombed, likelyCan
 import { planHand, structureCount, structureScore, type HandPlan } from './plan';
 import type { BotView } from './view';
 
-export type Difficulty = 'easy' | 'normal' | 'hard';
+/** master（大师）= 困难 + 出牌前推演（lookahead.ts）；这里的 decideMove 对大师只按困难出，推演由 decideBot 做 */
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'master';
 
-export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: '简单', normal: '普通', hard: '困难' };
+export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard', 'master'];
+
+export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: '简单', normal: '普通', hard: '困难', master: '大师' };
 
 /** 对手剩这么多张或更少时视为「快出完了」，可以用炸弹、拆牌去拦 */
 export const URGENT_AT = 6;
@@ -348,13 +351,13 @@ export const HARD_BOT_PARAMS: BotParams = {
 
 /** 各难度不传参数时用的参数：普通是原来写死的数，困难是进化出来的 */
 export function paramsOf(difficulty: Difficulty): BotParams {
-  return difficulty === 'hard' ? HARD_BOT_PARAMS : DEFAULT_BOT_PARAMS;
+  return difficulty === 'hard' || difficulty === 'master' ? HARD_BOT_PARAMS : DEFAULT_BOT_PARAMS;
 }
 
-/** params 只对普通、困难有效；不传就按难度取（paramsOf） */
+/** params 只对普通、困难有效；不传就按难度取（paramsOf）。大师在这里按困难出（不推演） */
 export function decideMove(view: BotView, difficulty: Difficulty, params: BotParams = paramsOf(difficulty)): BotDecision {
   if (difficulty === 'easy') return easyDecision(view);
-  return new Thinker(view, difficulty === 'hard', params).decide();
+  return new Thinker(view, difficulty === 'hard' || difficulty === 'master', params).decide();
 }
 
 /** 进贡：同样大的牌里，选拿走后手数最少的那张（例如不拆同花顺） */

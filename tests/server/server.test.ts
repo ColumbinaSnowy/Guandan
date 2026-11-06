@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import type { AddressInfo } from 'node:net';
-import type { ClientMessage, HostMessage, PlayerView } from '../../src';
+import { decideMove, type ClientMessage, type HostMessage, type PlayerView } from '../../src';
 import { startServer, type GameServer, type ServerOptions } from '../../server/main';
 import { FileStore } from '../../server/store';
 
@@ -194,4 +194,41 @@ describe('游戏服务器', () => {
     host.close();
     await until(() => server.manager.roomCount === 0, 3000);
   });
+});
+
+describe('大师机器人在别的线程推演', () => {
+  async function masterGame(think: ServerOptions['think']) {
+    const { port } = await boot({ think });
+    const host = new TestClient(port, 'host-000001');
+    await host.send({ t: 'create', playerId: host.playerId, name: '房主', botDelayMs: 0, turnSeconds: 0 });
+    await until(() => host.view !== null);
+    const watcher = new TestClient(port, 'watch-00001');
+    await watcher.send({ t: 'hello', playerId: watcher.playerId, name: '观众', code: host.welcome!.code });
+    await until(() => watcher.view !== null);
+    for (const seat of [0, 1, 2, 3] as const) await host.send({ t: 'setBot', seat, bot: true, difficulty: 'master' });
+    await host.send({ t: 'start' });
+    await until(() => watcher.view?.phase === 'playing');
+    await until(() => watcher.view!.phase !== 'playing', 20_000);
+    expect(watcher.view!.phase).toBe('roundOver');
+    host.close();
+    watcher.close();
+  }
+
+  it('出牌交给 think（拿到的只有机器人能看到的信息），打完一局', async () => {
+    let calls = 0;
+    await masterGame(async (view, deadline) => {
+      calls++;
+      expect(deadline).toBeGreaterThan(Date.now() - 1000);
+      expect(Object.keys(view).sort()).toEqual(['counts', 'finishOrder', 'hand', 'history', 'level', 'rules', 'seat', 'table']);
+      await new Promise((r) => setTimeout(r, 1));
+      return decideMove(view, 'hard');
+    });
+    expect(calls).toBeGreaterThan(20);
+  }, 30_000);
+
+  it('推演出错时改按困难出，牌局不卡住', async () => {
+    await masterGame(async () => {
+      throw new Error('测试：推演失败');
+    });
+  }, 30_000);
 });

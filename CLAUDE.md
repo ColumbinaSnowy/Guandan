@@ -20,13 +20,14 @@ src/                 规则引擎和房间逻辑：纯 TypeScript，不依赖 DO
   game/room.ts       HostRoom：权威的房间状态，按玩家生成各自的视图（PlayerView），serialize/restore，房主交接
   game/protocol.ts   客户端与服务器之间的消息格式和校验（parseClientMessage），握手是 hello / create
   game/ai/           机器人：plan.ts 手牌规划（DFS，求最少手数），strategy.ts 出牌策略和难度，
-                     view.ts 机器人只能拿到公开信息（BotView），memory.ts 记牌
+                     view.ts 机器人只能拿到公开信息（BotView），memory.ts 记牌，lookahead.ts 大师的出牌前推演
   client/            界面用的辅助逻辑：arrange.ts 理牌（锁定组）和提示，hints.ts 同花顺提示和记牌器
 server/              游戏服务器（Node），tsconfig.server.json 检查
   rooms.ts           RoomManager：所有房间，转发消息、广播视图、机器人、倒计时、保存、清理没人的房间
   main.ts            WebSocket（ws 库）：attachGameServer 挂到任意 HTTP 服务器上，startServer 单独启动
   store.ts           FileStore：每个房间一个 JSON 文件，服务器重启后恢复
-  cli.ts             正式环境入口（打包成 dist-server/server.cjs）
+  cli.ts             正式环境入口（打包成 dist-server/server.cjs；同一个文件也是推演用的 worker 线程）
+  thinker.ts         大师推演的 worker 线程池：推演不卡住主线程（主线程卡住时所有房间都停）
 web/                 Preact 界面（Vite 的 root），tsconfig.web.json 单独检查
   app.tsx            入口：建房、加入、刷新后自动回到房间（地址栏 #room=）；地址参数 ?botDelay= ?turn= ?server=
   session.ts         连到服务器上的一个房间：建房成功后再重连就按房间号进房
@@ -73,7 +74,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 | 命令 | 作用 |
 | --- | --- |
 | `npm run dev` | 本地开发：网页和游戏服务器都在 http://localhost:5173（WebSocket 是 /ws/） |
-| `npm test` | 运行全部单元测试（目前 276 个，全部通过） |
+| `npm test` | 运行全部单元测试（目前 284 个，全部通过） |
 | `npm run typecheck` | 分别检查引擎（tsconfig.json）、界面（tsconfig.web.json）、服务器（tsconfig.server.json） |
 | `npm run simulate` | 机器人对打多局，看胜率和各难度表现 |
 | `npm run build` | 网页构建到 dist/ |
@@ -212,7 +213,15 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Env
 
 ### 机器人（AI）
 
-- 三个难度：简单、普通、困难。
+- 四个难度：简单、普通、困难、大师（用户选了「加一个新难度」，不替换困难）。
+- **大师 = 困难 + 出牌前推演**（`src/game/ai/lookahead.ts`）：
+  - 场上有人剩 13 张以内时，按公开信息随机猜 24 种别人可能的手牌，把最多 8 种候选出法各自往后打完（四家都按困难打），挑平均升级最多的；比困难自己的选择多赢不到 0.05 级就照困难出。只用 BotView，不偷看。
+  - 每步最多模拟 12000 步；猜的牌不到 8 种就照困难出（只限 3000 步时猜得太少，反而比困难差）。
+  - 复式验证：大师×2 对 困难×2，线上设置 +0.195±0.019 级/局（4000 副新牌，0 错误）；不限步数 +0.149±0.019（另一批 4000 副）。
+  - 线上在 worker 线程里算（`server/thinker.ts`，1 个线程），和机器人平常 0.8~2 秒的「思考」同时进行，难的局面最多再多想 1.5 秒；推演出错就按困难出。开发服务器和测试在主线程直接算。
+  - 推演只有 TypeScript 版：训练用的 Rust 引擎没有（大师不参与训练），一致性测试不涉及。
+  - 猜牌时参考谁没接过哪种牌（用户提的，`inferMode` 选项，默认关）：试过「没接的牌型就猜他没有能管的」（对现在的大师 −0.029）和「按困难的打法反推，过牌和猜的手牌矛盾就降低采用机会」（2000 副 +0.038，4000 副新牌复验 +0.017±0.019，不显著），都没达到上线标准，所以没开。
+  - `enumeratePlays`（`src/search.ts`）按手牌缓存结果（推演时同一手牌会被问很多遍，快约 3 倍），结果不变。
 - 一般不压队友的牌。例外：为了不让下家出牌时，会压。
 - **三带二不拆炸弹（用户要求）：** 三带二不用从炸弹（4 张及以上同点数、四个王）里拆出来的对子或三张。例如有 3333、999、AA 时出 999AA；只有 3333、999、K 时不出 99933，要压就直接炸（反正要用掉这几张 3，炸更稳，剩下的牌也更好）。做在 `src/search.ts` 的 `enumeratePlays` 里，所以提示也一样；玩家自己选牌照样可以这样出。
 - **必走（用户指出的）：** 先出时，除了别人压不住的牌最多只剩一手，就先出压不住的，最后出那一手（例如剩 23456、明大的 QQ、大王：先 QQ、再大王、最后顺子）。普通、困难都有；困难靠记牌判断压不住。复式对比：困难加上这条对原来的困难每局多升约 0.023 级（8,000 副，±0.004）。参数里的 `sureFinish` 只是对比测试用的开关，不进化。

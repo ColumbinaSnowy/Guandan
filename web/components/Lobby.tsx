@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { DIFFICULTY_NAMES, type ClientMessage, type Difficulty, type PlayerView, type Seat, type SeatView } from '../../src';
+import { DIFFICULTIES, DIFFICULTY_NAMES, type ClientMessage, type Difficulty, type PlayerView, type Seat, type SeatView } from '../../src';
 import { saveAvatar } from '../storage';
 import { AvatarBadge, AvatarPicker } from './Avatar';
 import { SkinToggle } from './SkinToggle';
@@ -93,7 +93,7 @@ export function Lobby({ view, banner, send, onLeave }: LobbyProps) {
             <label class="turn-select">
               机器人难度
               <select value={difficulty} onChange={(e) => setDifficulty((e.target as HTMLSelectElement).value as Difficulty)}>
-                {(['easy', 'normal', 'hard'] as const).map((d) => (
+                {DIFFICULTIES.map((d) => (
                   <option key={d} value={d}>
                     {DIFFICULTY_NAMES[d]}
                   </option>
